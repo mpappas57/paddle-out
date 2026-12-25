@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Paddle Out</title>
+<meta name="description" content="Where and when to surf today, and which board to bring.">
+<meta name="theme-color" content="#eef3f3" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#0c181c" media="(prefers-color-scheme:dark)">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Paddle Out">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icons/192.png"><link rel="apple-touch-icon" href="icons/180.png">
+<link rel="stylesheet" href="vendor/leaflet.css"><link rel="stylesheet" href="style.css"></head>
+<body>
+<nav id="tabs" aria-label="Main"><button data-tab="today">Today</button><button data-tab="map">Map</button><button data-tab="spots">Spots</button><button data-tab="settings">Settings</button></nav>
+<main>
+<div id="status" role="status"></div>
+<div id="days" aria-label="Day"></div>
+<section id="today">
+ <div class="filters"><div class="seg" id="time" role="group" aria-label="Time of day"><button data-t="any">Any time</button><button data-t="am">Dawn</button><button data-t="mid">Midday</button><button data-t="pm">After 3</button></div>
+ <button class="chip" id="only">Favorites only</button><button class="chip" id="challenge">Challenge me</button></div>
+ <div id="out"><p class="empty">Loading the forecast…</p></div></section>
+<section id="map" hidden><div id="leaflet"></div><p class="mut">Scores are each spot's best two hours that day, ignoring drive time. Tap one for details.</p></section>
+<section id="spots" hidden><input id="search" type="search" placeholder="Search spots" aria-label="Search spots"><div id="list"></div></section>
+<section id="settings" hidden><h2>Settings</h2><div id="fields"></div><button class="btn" id="loc">Start from my current location</button>
+<h2>Your boards</h2><div id="boards"></div>
+<p class="mut">Waves and wind: <a href="https://open-meteo.com/">Open-Meteo</a>. Tides, buoys and live wind: NOAA. Face heights and drive times are estimates, and traffic is not included. Settings and favorites stay on this device.</p></section>
+</main>
+<dialog id="sheet" aria-labelledby="sheetname"></dialog>
+<script src="vendor/leaflet.js"></script><script src="engine.js"></script><script src="app.js"></script>
+</body></html>

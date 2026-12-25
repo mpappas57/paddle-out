@@ -1,0 +1,149 @@
+let data,day,at=0,tab='today',map,pins,selH=null,open=null;
+const TZ='America/Los_Angeles';
+const nowLA=(when=new Date())=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(when).map(x=>[x.type,x.value]));return{date:`${p.year}-${p.month}-${p.day}`,h:+p.hour+p.minute/60}};
+const wd=(d,o)=>new Date(d+'T12:00Z').toLocaleDateString('en-US',{timeZone:'UTC',...o});
+const isWE=d=>[0,6].includes(new Date(d+'T12:00Z').getUTCDay());
+const inTime=h=>({any:true,am:h<=8,mid:h>=9&&h<=14,pm:h>=15})[cfg.time];
+// Best two-hour session for one spot. free=true ignores drive limits and filters.
+function session(n,date,free){
+ const s=SPOTS[n],d=data[n],mins=drive(s),we=isWE(date),now=nowLA();
+ if(!free&&mins>(we?cfg.we:cfg.wd))return null;
+ const k=d.w.daily.time.indexOf(date);if(k<0)return null;
+ const toH=x=>+x.slice(11,13)+x.slice(14,16)/60,rise=toH(d.w.daily.sunrise[k]),set=toH(d.w.daily.sunset[k]),hours=[];
+ d.m.hourly.time.forEach((t,i)=>{if(t.slice(0,10)!==date)return;const h=+t.slice(11,13);if(h<rise-.6||h+.5>set)return;const e=evalHour(s,d,i);if(e)hours.push({...e,h})});
+ let best=null;
+ for(let j=0;j+1<hours.length;j++){const a=hours[j],b=hours[j+1];
+  if(b.h!==a.h+1||(date===now.date&&a.h<now.h+(free?-1:mins/60)))continue;
+  if(!free&&(a.h-mins/60<cfg.leave||!inTime(a.h)))continue;
+  const q=(a.score+b.score)/2;if(!best||q>best.q)best={...a,q}}
+ if(!best)return free&&hours.length?{s,n,hours,mins,rain:0,best:null}:null;
+ const rain=d.w.hourly.precipitation.slice(Math.max(0,d.off+best.i-72),d.off+best.i).reduce((a,b)=>a+(b||0),0);
+ return{s,n,best,hours,mins,rain,rank:Math.max(0,best.q-mins*(we?.05:.2)-(rain>=.2?(s.runoff?15:8):0))}}
+const rank=date=>SPOTS.map((s,n)=>cfg.only&&!cfg.fav.includes(s.name)?null:session(n,date)).filter(Boolean).sort((a,b)=>b.rank-a.rank);
+const verdict=q=>q>=75?'Excellent':q>=58?'Good':q>=40?'Worth a surf':q>=22?'Marginal':'Skip it';
+const sc=q=>`<span class="sc s${q>=68?3:q>=45?2:q>=22?1:0}">${q==null?'–':Math.round(q)}</span>`;
+const range=f=>{const a=Math.max(1,Math.round(f*.85)),b=Math.max(a+1,Math.round(f*1.15));return f<.8?'under 1 ft':`${a}-${b} ft`};
+const wind=b=>b.sp<4?'nearly calm':`${Math.round(b.sp)} mph ${compass(b.wd)}, ${b.wind.t}`;
+const tide=b=>b.tide==null?'unavailable':`${b.tide.toFixed(1)} ft${b.rising==null?'':b.rising?', rising':', falling'}`;
+function why(b){const good=[],bad=[];
+ if(b.wind.f>.8)good.push(b.wind.t==='offshore'?'the wind is offshore':'the wind is light');else bad.push(`the wind is ${b.wind.t}`);
+ if(b.tide!=null)(b.miss===0?good:bad).push(b.miss===0?`the tide is ${b.rising?'filling in':'dropping'} through this spot's best range`:`the tide is ${b.miss.toFixed(1)} ft outside its best range`);
+ if(b.period>=11)good.push('the swell has real push');
+ const c=x=>x.length>1?x.slice(0,-1).join(', ')+' and '+x.at(-1):x[0];
+ return good.length?`Because ${c(good)}.${bad.length?` The catch: ${c(bad)}.`:''}`:`The catch: ${c(bad)}.`}
+const warns=r=>{const w=[],s=r.s;if(s.note)w.push(s.note);if(s.heavy&&r.best?.face>s.heavy)w.push('Heavy at this size.');
+ if(r.rain>=.2)w.push(`${r.rain.toFixed(1)} in of rain in the 3 days before. Expect runoff and check water quality.`);
+ if(s.baja)w.push('Bring your passport and check water quality. Tide is estimated from La Jolla.');return w.map(x=>`<p class="warn">${x}</p>`).join('')};
+const press=(el,on)=>el.setAttribute('aria-pressed',on);
+function render(){
+ if(!data)return;
+ const dates=data[0].w.daily.time.filter(d=>d>=nowLA().date).slice(0,7),all={};for(const d of dates)all[d]=rank(d);
+ if(!dates.includes(day))day=session(0,dates[0],true)?.best||!dates[1]?dates[0]:dates[1];
+ $('days').innerHTML=dates.map((d,i)=>`<button data-d="${d}" aria-pressed="${d===day}"><small>${i?wd(d,{weekday:'short'}):'Today'} ${wd(d,{day:'numeric'})}</small><b>${all[d][0]?Math.round(all[d][0].best.q):'–'}</b></button>`).join('');
+ $('days').hidden=tab==='settings';
+ document.querySelectorAll('#time button').forEach(b=>press(b,b.dataset.t===cfg.time));press($('only'),cfg.only);press($('challenge'),cfg.challenge);
+ document.querySelectorAll('#tabs button').forEach(b=>b.dataset.tab===tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
+ for(const t of ['today','map','spots','settings'])$(t).hidden=t!==tab;
+ if(tab==='today')today(all[day]);if(tab==='map')drawMap();if(tab==='spots')list();
+ if(open!=null)sheet()}
+function today(rs){
+ const hn=SPOTS.findIndex(s=>s.name===cfg.home),h=session(hn,day,true),r=rs[0];let html='';
+ if(!r)html=`<p class="empty">No sessions fit. ${cfg.only?'Turn off Favorites only, try':'Try'} another day or time, or raise your drive limit in Settings.</p>`;
+ else{const b=r.best,bd=board(r.s,b);
+ html=`<button class="hero" data-n="${r.n}"><h1>${b.q<22?`Rest day. Least bad is ${r.s.name} at ${hr(b.h)}`:`Go to ${r.s.name} at ${hr(b.h)}`}</h1><p>${why(b)}</p>
+ <dl class="facts"><div><dt>Faces</dt><dd>${range(b.face)}</dd></div><div><dt>Wind</dt><dd>${wind(b)}</dd></div><div><dt>Tide</dt><dd>${tide(b)}</dd></div></dl>
+ <p><b>Bring the ${bd.name}.</b> ${bd.why[0].toUpperCase()+bd.why.slice(1)}.</p>${warns(r)}
+ <p class="go">Leave by ${hr(b.h-r.mins/60)}, about ${dur(r.mins)}${r.s.baja?' with border time':''}. ${verdict(b.q)}, ${Math.round(b.q)}/100.</p></button>`}
+ if(h&&r?.n!==hn)html+=`<button class="homecard" data-n="${hn}">${sc(h.best?.q)}<span><b>Home break: ${cfg.home}</b><small>${h.best?`${verdict(h.best.q)}. Best at ${hr(h.best.h)}, ${range(h.best.face)}, ${wind(h.best)}`:'No daylight left today'}</small></span></button>`;
+ if(h)html+=`<p class="mut"><b>Live near ${cfg.home}.</b> ${liveTxt(hn)}</p>`;
+ if(rs.length>1)html+='<h2>Next best</h2>'+rs.slice(1,9).map(r=>item(r)).join('')+'<p class="mut">Order also counts drive time and recent rain.</p>';
+ $('out').innerHTML=html}
+const item=r=>`<button class="item" data-n="${r.n}">${sc(r.best?.q)}<span><b>${cfg.fav.includes(r.s.name)?'<span class="star">★</span> ':''}${r.s.name}${r.best?' at '+hr(r.best.h):''}</b><small>${r.best?`${range(r.best.face)}, ${wind(r.best)}. `:''}${dur(r.mins)} drive</small></span></button>`;
+function list(){const q=$('search').value.trim().toLowerCase(),rows=SPOTS.map((s,n)=>session(n,day,true)).filter(r=>r&&(r.s.name+r.s.area).toLowerCase().includes(q));
+ const fav=rows.filter(r=>cfg.fav.includes(r.s.name)),areas=[...new Set(rows.map(r=>r.s.area))];
+ $('list').innerHTML=(fav.length?'<h2>Favorites</h2>'+fav.map(item).join(''):'')+areas.map(a=>`<h2>${a}</h2>`+rows.filter(r=>r.s.area===a).map(item).join('')).join('')||'<p class="empty">No spots match that search.</p>'}
+function drawMap(){
+ if(!map){map=L.map('leaflet').setView([32.86,-117.27],11);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:17,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);pins=L.layerGroup().addTo(map)}
+ map.invalidateSize();pins.clearLayers();
+ SPOTS.forEach((s,n)=>{const r=session(n,day,true);L.marker([s.lat,s.lon],{title:s.name,alt:s.name,zIndexOffset:Math.round((r?.best?.q||0)*10),icon:L.divIcon({className:'pin',iconSize:[36,36],html:sc(r?.best?.q)})}).on('click',()=>show(n)).addTo(pins)})}
+function show(n){open=n;selH=null;sheet();if(!$('sheet').open)$('sheet').showModal();$('sheet').scrollTop=0}
+function sheet(){
+ const r=session(open,day,true),el=$('sheet');if(!r){el.close();return}
+ const s=r.s,hs=r.hours,fav=cfg.fav.includes(s.name);if(!hs.some(h=>h.h===selH))selH=r.best?.h??hs.at(-1).h;
+ const b=hs.find(h=>h.h===selH),mx=Math.max(4,...hs.map(h=>h.face));
+ const plot=(t,note,v,m)=>`<div class="chart"><h3><span>${t}</span><span>${note}</span></h3><div class="plot">${hs.map(h=>`<button data-h="${h.h}" class="${h.h===selH?'sel':''}" aria-label="${hr(h.h)}, ${t}: ${v(h).toFixed(0)}"><i style="height:${Math.max(3,v(h)/m*100)}%"></i></button>`).join('')}</div>${axis}</div>`;
+ const axis=`<div class="ax" aria-hidden="true">${hs.map((h,i)=>`<span>${i%2?'':hr(h.h).slice(0,-1)}</span>`).join('')}</div>`;
+ const td=hs.filter(h=>h.tide!=null),lo=Math.min(-1,...td.map(h=>h.tide)),hi=Math.max(6,...td.map(h=>h.tide)),y=t=>(hi-t)/(hi-lo)*100;
+ const week=data[0].w.daily.time.filter(d=>d>=nowLA().date).map(d=>[d,session(open,d,true)]);
+ el.innerHTML=`<div class="in"><div class="head"><h2 id="sheetname" tabindex="-1" autofocus>${s.name}</h2><button class="ico star" data-a="fav" aria-pressed="${fav}" aria-label="Favorite">${fav?'★':'☆'}</button><button class="ico" data-a="close" aria-label="Close">×</button></div>
+ <p class="mut">${s.area}, ${s.type} break, about ${dur(r.mins)} away</p>
+ <div class="read" aria-live="polite">${wd(day,{weekday:'long'})} ${hr(b.h)}: ${verdict(b.score)}, ${Math.round(b.score)}/100<small>${range(b.face)}. Swell ${b.main.h.toFixed(1)} ft at ${Math.round(b.main.t)}s ${compass(b.main.dir)}. Wind ${wind(b)}. Tide ${tide(b)}.</small></div>
+ <p class="mut"><b>Live.</b> ${liveTxt(open)}</p>
+ ${plot('Session score','out of 100',h=>h.score,100)}${plot('Face height',`day's peak ${range(mx===4?Math.max(...hs.map(h=>h.face)):mx)}`,h=>h.face,mx)}
+ ${td.length===hs.length?`<div class="chart"><h3><span>Tide</span><span>shaded: best range, ${s.tide[0]} to ${s.tide[1]} ft</span></h3><div class="plot tide"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><rect x="0" width="100" y="${y(s.tide[1])}" height="${y(s.tide[0])-y(s.tide[1])}"/><path d="M${hs.map((h,i)=>`${(i+.5)/hs.length*100} ${y(h.tide)}`).join('L')}"/></svg>${hs.map(h=>`<button data-h="${h.h}" class="${h.h===selH?'sel':''}" aria-label="${hr(h.h)}, tide ${h.tide.toFixed(1)} ft"></button>`).join('')}</div>${axis}</div>`:'<p class="mut">Tide data is unavailable right now.</p>'}
+ <p><b>Board:</b> ${board(s,b).name}</p>${warns(r)}
+ <h2>Best session each day</h2>${week.map(([d,x])=>x?.best?`<button class="item" data-d="${d}">${sc(x.best.q)}<span><b>${wd(d,{weekday:'long'})} at ${hr(x.best.h)}</b><small>${range(x.best.face)}, ${wind(x.best)}</small></span></button>`:'').join('')}
+ <details><summary>Hourly table</summary><table><tr><th>Time<th>Score<th>Faces<th>Wind<th>Tide</tr>${hs.map(h=>`<tr><td>${hr(h.h)}<td>${Math.round(h.score)}<td>${range(h.face)}<td>${wind(h)}<td>${tide(h)}</tr>`).join('')}</table></details>
+ <a class="btn" target="_blank" rel="noopener" href="https://www.surfline.com/search/${encodeURIComponent(s.name.split(' / ')[0])}">Find a cam on Surfline</a><a class="btn" target="_blank" rel="noopener" href="https://maps.apple.com/?daddr=${s.lat},${s.lon}">Directions</a>
+ ${cfg.home===s.name?'':'<button class="btn" data-a="home">Make this my home break</button>'}</div>`}
+async function get(u){const r=await fetch(u);if(!r.ok)throw Error(`${new URL(u).hostname} returned ${r.status}`);return r.json()}
+function use(raw){const{m,w,tides}=raw;data=SPOTS.map((s,n)=>{const off=w[n].hourly.time.indexOf(m[n].hourly.time[0]);if(off<0)throw Error('forecast times did not line up');
+ const wh={...w[n].hourly};for(const k of ['wind_speed_10m','wind_direction_10m'])wh[k]=wh[k].slice(off);return{m:m[n],w:{...w[n],hourly:wh},off,tide:tides[s.tz]||{}}});at=raw.at;applyLive(raw);render()}
+const stamp=()=>'Forecast updated '+new Date(at).toLocaleString('en-US',{weekday:'short',hour:'numeric',minute:'2-digit'});
+// Compare each buoy with what the wave model said for that hour and place, then scale the swell, fading over about a day.
+function applyLive({live,bm}){
+ const hourIdx=(d,t)=>{const x=nowLA(new Date(t));return d.m.hourly.time.indexOf(`${x.date}T${String(Math.floor(x.h)).padStart(2,'0')}:00`)};
+ const age=o=>(Date.now()-Date.parse(o.t))/36e5,st=live?.stations||{},ids=Object.keys(BUOYS);
+ SPOTS.forEach((s,n)=>{const d=data[n],id=BUOY_FOR[s.name]||BUOY_FOR[s.area],o=st[id]?.wave;d.live={};
+  if(o&&age(o)<3){const j=hourIdx(d,o.t),mod=bm?.[ids.indexOf(id)]?.hourly.wave_height[j];
+   if(j>=0&&mod>.3){const ratio=Math.min(1.6,Math.max(.6,o.ft/mod));d.k=d.m.hourly.time.map((_,i)=>i<j?1:1+(ratio-1)*Math.exp(-(i-j)/12));d.live.wave={...o,name:BUOYS[id][0],mod,ratio}}}
+  const mi=w=>Math.hypot((w[1]-s.lat)*69,(w[2]-s.lon)*57.5),w=Object.keys(WINDS).filter(k=>mi(WINDS[k])<12)[0],v=st[w]?.wind;
+  if(v&&age(v)<1.5){const j=hourIdx(d,v.t);if(j>=0){const H=d.w.hourly;H.wind_speed_10m=[...H.wind_speed_10m];H.wind_direction_10m=[...H.wind_direction_10m];
+   for(let i=j;i<j+4;i++){const a=1-(i-j)/4,sp=H.wind_speed_10m[i],di=H.wind_direction_10m[i];if(sp==null||di==null)continue;
+    const x=a*v.mph*Math.sin(v.dir*D)+(1-a)*sp*Math.sin(di*D),y=a*v.mph*Math.cos(v.dir*D)+(1-a)*sp*Math.cos(di*D);
+    H.wind_speed_10m[i]=Math.hypot(x,y);H.wind_direction_10m[i]=(Math.atan2(x,y)/D+360)%360}
+   d.live.wind={...v,name:WINDS[w][0]}}}})}
+const clock=t=>new Date(t).toLocaleTimeString('en-US',{timeZone:TZ,hour:'numeric',minute:'2-digit'});
+function liveTxt(n){const{wave:w,wind:v}=data[n].live,x=[];
+ if(w){const p=Math.round((w.ratio-1)*100);x.push(`${w.name} buoy, ${clock(w.t)}: ${w.ft.toFixed(1)} ft${w.s?` at ${Math.round(w.s)}s`:''}${w.dir!=null?' '+compass(w.dir):''}. The forecast said ${w.mod.toFixed(1)} ft, so ${Math.abs(p)<5?'it is on track':`near-term swell is adjusted ${p>0?'up':'down'} ${Math.abs(p)}%`}.`)}
+ if(v)x.push(`${v.name} wind, ${clock(v.t)}: ${v.mph<1?'calm':`${Math.round(v.mph)} mph ${compass(v.dir)}`}.`);
+ return x.length?x.join(' '):'No recent live readings near this spot, so this is forecast only.'}
+const LIVE=['localhost','127.0.0.1'].includes(location.hostname)?'live.json':'https://raw.githubusercontent.com/mpappas57/paddle-out/live/live.json';
+let busy=false;
+async function load(){if(busy)return;busy=true;$('status').textContent=data?'Refreshing…':'';
+ try{const q='latitude='+SPOTS.map(s=>s.lat)+'&longitude='+SPOTS.map(s=>s.lon)+`&timezone=${TZ}&cell_selection=sea&forecast_days=7`;
+ const parts=['swell_wave','secondary_swell_wave','wind_wave'].flatMap(p=>[p+'_height',p+'_period',p+'_direction']),start=nowLA().date.replaceAll('-',''),st=[...new Set(SPOTS.map(s=>s.tz))];
+ const B=Object.values(BUOYS),[m,w,live,bm,...t]=await Promise.all([get(`https://marine-api.open-meteo.com/v1/marine?${q}&length_unit=imperial&hourly=${parts}`),
+  get(`https://api.open-meteo.com/v1/forecast?${q}&past_days=3&wind_speed_unit=mph&precipitation_unit=inch&hourly=wind_speed_10m,wind_direction_10m,precipitation&daily=sunrise,sunset`),
+  get(LIVE.startsWith('http')?LIVE:new URL(LIVE,location).href).catch(()=>null),
+  get(`https://marine-api.open-meteo.com/v1/marine?latitude=${B.map(b=>b[1])}&longitude=${B.map(b=>b[2])}&timezone=${TZ}&cell_selection=sea&forecast_days=7&length_unit=imperial&hourly=wave_height`).catch(()=>null),
+  ...st.map(s=>get(`https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=predictions&station=${s}&datum=MLLW&time_zone=lst_ldt&units=english&interval=h&format=json&begin_date=${start}&range=192`).catch(()=>({})))]);
+ const raw={at:Date.now(),m,w,live,bm,tides:Object.fromEntries(st.map((s,i)=>[s,Object.fromEntries((t[i].predictions||[]).map(p=>[p.t.replace(' ','T'),+p.v]))]))};
+ use(raw);$('status').textContent=stamp()+(t.some(x=>!x.predictions)?'. Some tide data is missing.':'');
+ try{await(await caches.open('forecast')).put('./forecast.json',new Response(JSON.stringify(raw)))}catch{}
+ }catch(e){if(data)$('status').textContent=stamp()+'. Could not refresh, showing the saved copy.';else $('out').innerHTML=`<p class="empty">Could not load the forecast. ${e.message}. Check your connection and reopen the app.</p>`}
+ busy=false}
+$('fields').innerHTML=Object.entries(FIELDS).map(([k,[l]])=>`<label class="field">${l}<input type="number" step="any" data-k="${k}"></label>`).join('');
+$('boards').innerHTML=[...new Set(BOARDS.map(b=>b.name))].map(n=>`<p>${n} <span class="mut">best around ${BOARDS.filter(b=>b.name===n).map(b=>`${b.face[1]}-${b.face[2]}`).join(' and ')} ft faces</span></p>`).join('');
+const fill=()=>document.querySelectorAll('[data-k]').forEach(e=>e.value=cfg[e.dataset.k]);fill();
+const changed=()=>{save();render()};
+$('fields').onchange=e=>{const v=parseFloat(e.target.value);if(Number.isFinite(v)){cfg[e.target.dataset.k]=v;changed()}else fill()};
+$('tabs').onclick=e=>{const b=e.target.closest('button');if(b){tab=b.dataset.tab;render();scrollTo(0,0)}};
+$('time').onclick=e=>{const b=e.target.closest('button');if(b){cfg.time=b.dataset.t;changed()}};
+$('only').onclick=()=>{cfg.only=!cfg.only;changed()};$('challenge').onclick=()=>{cfg.challenge=!cfg.challenge;changed()};
+$('days').onclick=e=>{const b=e.target.closest('button');if(b){day=b.dataset.d;render()}};
+$('out').onclick=$('list').onclick=e=>{const b=e.target.closest('[data-n]');if(b)show(+b.dataset.n)};
+$('search').oninput=()=>data&&list();
+$('sheet').onclose=()=>{open=null};
+$('sheet').onclick=e=>{if(e.target===$('sheet'))return $('sheet').close();const b=e.target.closest('button');if(!b)return;const n=SPOTS[open].name;
+ if(b.dataset.h){const i=[...$('sheet').querySelectorAll('[data-h]')].indexOf(b),t=$('sheet').querySelector('details').open;selH=+b.dataset.h;sheet();$('sheet').querySelector('details').open=t;$('sheet').querySelectorAll('[data-h]')[i].focus({preventScroll:true})}else if(b.dataset.d){day=b.dataset.d;selH=null;render();$('sheet').scrollTop=0}
+ else if(b.dataset.a==='close')$('sheet').close();
+ else if(b.dataset.a==='fav'){cfg.fav=cfg.fav.includes(n)?cfg.fav.filter(x=>x!==n):[...cfg.fav,n];changed()}
+ else if(b.dataset.a==='home'){cfg.home=n;if(!cfg.fav.includes(n))cfg.fav.push(n);changed()}};
+$('loc').onclick=()=>navigator.geolocation.getCurrentPosition(p=>{cfg.lat=+p.coords.latitude.toFixed(3);cfg.lon=+p.coords.longitude.toFixed(3);fill();changed()},()=>{$('status').textContent='Location is unavailable. Enter your latitude and longitude instead.'});
+const STALE=30*60e3; // refresh when the forecast is older than 30 minutes
+const freshen=()=>{if(!document.hidden&&Date.now()-at>STALE)load()};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){render();freshen()}});
+setInterval(freshen,60e3);
+(async()=>{render();try{const c=await caches.match('./forecast.json');if(c){const raw=await c.json();if(Date.now()-raw.at<3*864e5)use(raw)}}catch{}load()})();
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
