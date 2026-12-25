@@ -63,7 +63,7 @@ function render(){
  document.querySelectorAll('#time button').forEach(b=>press(b,b.dataset.t===cfg.time));document.querySelectorAll('.scope button').forEach(b=>press(b,(b.dataset.s==='mine')===mine()));$('challenge').checked=cfg.challenge;$('level').value=cfg.level;$('baja').checked=cfg.baja;$('f-border').hidden=!cfg.baja;$('home').value=cfg.home;
  document.querySelectorAll('#tabs button').forEach(b=>b.dataset.tab===tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
  for(const t of ['today','map','spots','settings'])$(t).hidden=t!==tab;
- if(tab==='today')today(all[day]);if(tab==='map')drawMap();if(tab==='spots')list();if(tab==='settings')logList();
+ if(tab==='today')today(all[day]);if(tab==='map'){drawMap();drawNear();autoLocate()}if(tab==='spots')list();if(tab==='settings')logList();
  if(open!=null)sheet()}
 function today(rs){
  const hn=SPOTS.findIndex(s=>s.name===cfg.home),r=rs[0];let html='';
@@ -113,9 +113,26 @@ function drawMap(){
  if(!map){map=L.map('leaflet').setView(homeAt(),12);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:17,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);pins=L.layerGroup().addTo(map);map.on('zoomend',()=>{if(tab==='map')drawMap()})}
  map.invalidateSize();pins.clearLayers();
  // Favorites and higher scores get a full pin; anything they would cover becomes a dot until you zoom in.
- const taken=[],rs=SPOTS.map((s,n)=>mine()&&!cfg.fav.includes(s.name)?null:session(n,day,true)).filter(Boolean).sort((a,b)=>cfg.fav.includes(b.s.name)-cfg.fav.includes(a.s.name)||(b.best?.q??-1)-(a.best?.q??-1));
+ const taken=[],close=me&&nearest()[0][0]<60?nearest().map(x=>x[1]):[],rs=SPOTS.map((s,n)=>mine()&&!cfg.fav.includes(s.name)&&!close.includes(n)?null:session(n,day,true)).filter(Boolean).sort((a,b)=>cfg.fav.includes(b.s.name)-cfg.fav.includes(a.s.name)||(b.best?.q??-1)-(a.best?.q??-1));
  for(const r of rs){const p=map.latLngToLayerPoint([r.s.lat,r.s.lon]),full=!taken.some(t=>Math.abs(t.x-p.x)<38&&Math.abs(t.y-p.y)<38);if(full)taken.push(p);
   L.marker([r.s.lat,r.s.lon],{title:r.s.name,alt:r.s.name,zIndexOffset:full?1000:0,icon:L.divIcon({className:'pin',iconSize:full?[36,36]:[24,24],html:full?sc(r.best?.q):`<span class="dot r${ri(r.best?.q||0)}"></span>`})}).on('click',()=>show(r.n)).addTo(pins)}}
+// Your position is only kept while the app is open. It never changes the driving start point in Settings.
+let me=null,meDot=null,autoTried=false;
+function locate(tapped){const msg=t=>{$('near').innerHTML=`<p class="mut">${t}</p>`};
+ if(!navigator.geolocation){if(tapped)msg('This browser cannot share your location.');return}
+ if(tapped)$('here').classList.add('busy');
+ navigator.geolocation.getCurrentPosition(g=>{$('here').classList.remove('busy');const{latitude:lat,longitude:lon,accuracy:acc}=g.coords;me={lat,lon};
+  meDot?.remove();meDot=L.layerGroup([L.circle([lat,lon],{radius:Math.min(acc||0,3000),weight:0,fillColor:'#2358c9',fillOpacity:.15,interactive:false}),L.circleMarker([lat,lon],{radius:8,color:'#fff',weight:3,fillColor:'#2358c9',fillOpacity:1,interactive:false})]).addTo(map);
+  const close=nearest();document.querySelector('.mapbox').classList.add('located');map.invalidateSize();drawMap();
+  if(close[0][0]<60)map.fitBounds(L.latLngBounds([[lat,lon],...close.map(x=>[SPOTS[x[1]].lat,SPOTS[x[1]].lon])]),{padding:[45,45],maxZoom:14});
+  drawNear()},e=>{$('here').classList.remove('busy');if(tapped)msg(e.code===1?'Location is turned off for this app. On iPhone, allow it in Settings > Privacy & Security > Location Services > Safari Websites.':'Could not find your location. Try again with a clearer view of the sky.')},{enableHighAccuracy:true,timeout:10e3,maximumAge:60e3})}
+const nearest=()=>SPOTS.map((s,n)=>[Math.hypot((s.lat-me.lat)*69,(s.lon-me.lon)*69.17*Math.cos(me.lat*D)),n]).filter(x=>!SPOTS[x[1]].skip).sort((a,b)=>a[0]-b[0]).slice(0,4);
+function drawNear(){if(!me)return;const x=nearest();
+ $('near').innerHTML=`<h2>Closest to you</h2>${x[0][0]>=60?`<p class="mut">You are ${Math.round(x[0][0])} miles from the nearest spot in the app.</p>`:`<div class="group">${x.map(([mi,n])=>{const r=session(n,day,true);return r?`<div class="item"><button class="go" data-n="${n}">${sc(r.best?.q)}<span><b>${r.s.name}<em>${mi<10?mi.toFixed(1):Math.round(mi)} mi</em></b><small>${r.best?`Best at ${hr(r.best.h)}, ${range(r.best.face)}, ${wind(r.best)}`:'No daylight left'}</small></span></button></div>`:''}).join('')}</div>`}`}
+$('here').onclick=()=>locate(true);
+$('near').onclick=e=>{const b=e.target.closest('[data-n]');if(b)show(+b.dataset.n)};
+// Locate on opening the map only if permission was already given, so nobody gets a surprise prompt.
+function autoLocate(){if(autoTried)return;autoTried=true;navigator.permissions?.query({name:'geolocation'}).then(p=>{if(p.state==='granted')locate(false)}).catch(()=>{})}
 let dayBefore=null;
 function show(n,d){if(open==null)dayBefore=day;if(d)day=d;open=n;selH=null;sheet();if(!$('sheet').open)$('sheet').showModal();$('sheet').scrollTop=0}
 function sheet(){
