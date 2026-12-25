@@ -109,7 +109,13 @@ const WINDS={LJAC1:['Scripps Pier',32.867,-117.257,9410230],ICAC1:['Santa Monica
 const BUOY_FOR={'San Clemente':'46277','Salt Creek':'46277','Oceanside / Carlsbad':'46224','Encinitas / Cardiff':'46225','Del Mar':'46225','La Jolla':'46258','Pacific / Mission Beach':'46258','Point Loma':'46258','South Bay':'46232','Rockpile':'46225','Boomer Beach':'46225','Los Angeles':'46221','Central CA':'46215','Baja':'46232','La Jolla Shores':'46225','Scripps Pier':'46225',"Black's":'46225','Newport 56th St':'46253','Huntington Pier':'46253','Jalama':'46218'};
 const $=id=>document.getElementById(id), D=Math.PI/180;
 let cfg={time:'any',challenge:false,fav:['Pacific Beach'],home:'Pacific Beach',log:[],boards:null,baja:true,setup:false}; for(const k in FIELDS)cfg[k]=FIELDS[k][1];
+// Each person's setup lives on their own device. New visitors start with no boards and an intermediate level.
+let isNew=false;try{isNew=!localStorage.surf}catch{}
+cfg.level='advanced';if(isNew){cfg.level='intermediate';cfg.boards=[];cfg.fav=[]}
 try{Object.assign(cfg,JSON.parse(localStorage.surf||'{}'))}catch{}
+// Preferred face heights: [too small, good from, good to, too big], normally and with Challenge me on.
+const LEVELS={beginner:['Beginner',[.6,1,2.5,4],[1,2,4,5.5]],intermediate:['Intermediate',[1,2,5,7],[1.8,3.5,7,9]],advanced:['Advanced',[1.2,3,6.5,9],[3,5.5,9,13]]};
+const tooHard=s=>cfg.level==='beginner'&&(!!s.heavy||s.type!=='beach'&&!/^Soft/.test(s.note||''));
 // This spot was split in two; carry saved choices over.
 const OLD={'PB Point / Tourmaline':['Tourmaline','PB Point']},renamed=n=>OLD[n]?.[0]||n;
 cfg.home=renamed(cfg.home);cfg.fav=[...new Set(cfg.fav.flatMap(n=>OLD[n]||n))];for(const x of cfg.log)x.spot=renamed(x.spot);
@@ -148,15 +154,16 @@ function evalHour(s,d,i){const T=tuneOf(s.name);
  if(!parts.length||sp==null||wd==null)return null;
  const face=Math.hypot(...parts.map(p=>p.f)),main=parts.reduce((a,b)=>b.f>a.f?b:a);
  const period=parts.reduce((a,p)=>a+p.t*p.f**2,0)/(face**2||1);
- const want=cfg.challenge?[3,5.5,9,13]:[1.2,3,6.5,9];
+ const want=(LEVELS[cfg.level]||LEVELS.advanced)[cfg.challenge?2:1],hard=tooHard(s);
  // Size ratings fix how big the waves are, not how much swell the spot handles, so its limits scale along.
  const fs=trap(face/T.size,s.size),fy=trap(face,want),size=Math.min(fs,fy),big=fs<=fy?face/T.size>s.size[2]&&'spot':face>want[2]&&'you',wind=windFit(s,sp,wd);
  const miss=tide==null?0:Math.max(s.tide[0]-tide,tide-s.tide[1],0),tf=tide==null?.75:lerp(miss,0,3,1,.25);
  const per=lerp(period,6,13,.45,1);
  let score=100*size**.8*wind.f**.8*tf**(s.type==='beach'?.5:.9)*per**.5*s.q*T.score;
- if(s.heavy&&face>s.heavy&&!cfg.challenge)score*=.6;
+ if(s.heavy&&face>s.heavy&&!(cfg.challenge&&cfg.level==='advanced'))score*=.6;
+ if(hard)score*=.4;
  score=Math.min(100,score);
- return{i,size,big,tf:tf**(s.type==='beach'?.5:.9),per,score,face,main,period,sp,wd,wind,tide,rising:next!=null&&tide!=null?next>tide:null,miss}}
+ return{i,size,big,hard,tf:tf**(s.type==='beach'?.5:.9),per,score,face,main,period,sp,wd,wind,tide,rising:next!=null&&tide!=null?next>tide:null,miss}}
 function board(s,b){return quiver().map(x=>({x,v:trap(b.face,x.face)+(b.wind.f>.8?(x.clean||0):0)-(x.types&&!x.types.includes(s.type)?.3:0)})).sort((a,b)=>b.v-a.v)[0]?.x}
 // Neighbouring spots within 2 km fall in the same forecast cell, so they share one download.
 const POINTS=[];

@@ -6,8 +6,8 @@
 <meta property="og:title" content="Paddle Out"><meta property="og:description" content="Where and when to surf today, and which board to bring."><meta property="og:type" content="website"><meta property="og:url" content="https://mpappas57.github.io/paddle-out/"><meta property="og:image" content="https://mpappas57.github.io/paddle-out/icons/share.png"><meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#f2f5fb" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#0a1122" media="(prefers-color-scheme:dark)">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Paddle Out">
-<link rel="manifest" href="manifest.webmanifest?v=9"><link rel="icon" href="icons/192.png?v=9"><link rel="apple-touch-icon" href="icons/180.png?v=9">
-<link rel="stylesheet" href="vendor/leaflet.css"><link rel="stylesheet" href="style.css?v=9"></head>
+<link rel="manifest" href="manifest.webmanifest?v=10"><link rel="icon" href="icons/192.png?v=10"><link rel="apple-touch-icon" href="icons/180.png?v=10">
+<link rel="stylesheet" href="vendor/leaflet.css"><link rel="stylesheet" href="style.css?v=10"></head>
 <body>
 <header id="top"><span class="mark" aria-hidden="true"></span><b>Paddle Out</b><span id="status" role="status"></span></header>
 <nav id="tabs" aria-label="Main">
@@ -27,16 +27,17 @@
 <section id="spots" hidden><input id="search" type="search" placeholder="Search spots" aria-label="Search spots"><div id="areas" class="chips scroll" role="group" aria-label="Area"></div><div id="list"></div></section>
 <section id="settings" hidden>
 <h2>Your picks</h2><div class="group"><label class="field">Home break<select id="home"></select></label>
-<label class="field"><span>Challenge me<small>Favor bigger surf and heavier spots</small></span><input type="checkbox" role="switch" id="challenge"></label><label class="field">Include Baja<input type="checkbox" role="switch" id="baja"></label></div>
-<button class="btn" id="again">Choose favorites and boards</button>
+<label class="field">Level<select id="level"></select></label><label class="field"><span>Challenge me<small>Favor bigger surf and heavier spots</small></span><input type="checkbox" role="switch" id="challenge"></label><label class="field">Include Baja<input type="checkbox" role="switch" id="baja"></label></div>
+<button class="btn" id="again">Choose spots and boards</button>
 <h2>Driving</h2><div class="group" id="fields"></div><button class="btn" id="loc">Start from my current location</button>
 <h2>Your sessions</h2><div id="log"></div>
 <h2>Boards</h2><div id="boards"></div>
+<h2>Use this setup on another device</h2><button class="btn" id="export">Copy my setup code</button><div class="group" style="margin-top:10px"><label class="field">Setup code<input id="code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste a code"></label></div><button class="btn" id="import">Replace this device's setup</button><p class="mut" id="movemsg" role="status"></p>
 <h2>Share</h2><button class="btn" id="share">Send this app to a phone</button>
 <p class="mut foot">Waves and wind: <a href="https://open-meteo.com/">Open-Meteo</a>. Tides and live wind: NOAA. Buoys: <a href="https://cdip.ucsd.edu/">CDIP, Scripps Institution of Oceanography</a>. Face heights and drive times are estimates, and traffic is not included. Check a cam and beach advisories before you go. Settings stay on this device.</p></section>
 </main>
 <dialog id="sheet" aria-labelledby="sheetname"></dialog>
 <dialog id="setup" aria-label="Set up your spots"></dialog>
 <dialog id="rate" aria-label="Rate a session"></dialog>
-<script src="vendor/leaflet.js"></script><script src="engine.js?v=9"></script><script src="app.js?v=9"></script>
+<script src="vendor/leaflet.js"></script><script src="engine.js?v=10"></script><script src="app.js?v=10"></script>
 </body></html>

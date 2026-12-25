@@ -1,3 +1,4 @@
+const LEVELOPTS=Object.entries(LEVELS).map(([k,v])=>`<option value="${k}">${v[0]}, ${v[1][1]} to ${v[1][2]} ft</option>`).join('');
 let data,day,at=0,tab='today',map,pins,selH=null,open=null;
 const TZ='America/Los_Angeles';
 const nowLA=(when=new Date())=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(when).map(x=>[x.type,x.value]));return{date:`${p.year}-${p.month}-${p.day}`,h:+p.hour+p.minute/60}};
@@ -10,7 +11,7 @@ function beforeRise(date,lat,deg){const doy=(Date.parse(date)-Date.parse(date.sl
 // Best two-hour session for one spot. free=true ignores drive limits and filters.
 function session(n,date,free){
  const s=SPOTS[n],d=data[n],mins=drive(s),we=isWE(date),now=nowLA();
- if(!free&&(mins>(we?cfg.we:cfg.wd)||(s.baja&&!cfg.baja)||(s.skip&&!cfg.fav.includes(s.name))))return null;
+ if(!free&&(mins>(we?cfg.we:cfg.wd)||(s.baja&&!cfg.baja)||((s.skip||tooHard(s))&&!cfg.fav.includes(s.name))))return null;
  const k=d.w.daily.time.indexOf(date);if(k<0)return null;
  const toH=x=>+x.slice(11,13)+x.slice(14,16)/60,rise=toH(d.w.daily.sunrise[k]),set=toH(d.w.daily.sunset[k]),first=rise-beforeRise(date,s.lat,6),dawn=rise-beforeRise(date,s.lat,12),hours=[];
  d.m.hourly.time.forEach((t,i)=>{if(t.slice(0,10)!==date)return;const h=+t.slice(11,13);if(h<5||h>=set)return;const e=evalHour(s,d,i);if(e)hours.push({...e,h,dark:h<dawn-1/12})});
@@ -41,6 +42,7 @@ const range=f=>{const a=Math.max(1,Math.round(f*.85)),b=Math.max(a+1,Math.round(
 const wind=b=>b.sp<4?'nearly calm':`${Math.round(b.sp)} mph ${compass(b.wd)}, ${b.wind.t}`;
 const tide=b=>b.tide==null?'unavailable':`${b.tide.toFixed(1)} ft${b.rising==null?'':b.rising?', rising':', falling'}`;
 function why(b){const good=[],bad=[],add=(f,g,x)=>f>=.8?g&&good.push(g):bad.push([f,x]);
+ if(b.hard)bad.push([0,'this spot is not suited to beginners']);
  add(b.size**.8,'the size is right',b.big==='spot'?'it is too big for this spot':b.big==='you'?'it is bigger than your usual range':'it is small');
  add(b.wind.f**.8,b.wind.t==='offshore'?'the wind is offshore':'the wind is light',`the wind is ${b.wind.t}`);
  if(b.tide!=null)add(b.tf,b.miss===0?`the tide is ${b.rising?'filling in':'dropping'} through this spot's best range`:'',`the tide is ${b.miss.toFixed(1)} ft outside its best range`);
@@ -58,7 +60,7 @@ function render(){
  if(!dates.includes(day))day=session(0,dates[0],true)?.best||!dates[1]?dates[0]:dates[1];
  $('days').innerHTML=dates.map((d,i)=>`<button data-d="${d}" aria-pressed="${d===day}" aria-label="${wd(d,{weekday:'long',day:'numeric'})}, ${all[d][0]?verdict(all[d][0].best.q):'no sessions'}"><small>${i?wd(d,{weekday:'short'}):'Today'}</small><b>${wd(d,{day:'numeric'})}</b><i class="r${all[d][0]?ri(all[d][0].best.q):0}"></i></button>`).join('');
  $('days').hidden=tab==='settings';
- document.querySelectorAll('#time button').forEach(b=>press(b,b.dataset.t===cfg.time));document.querySelectorAll('.scope button').forEach(b=>press(b,(b.dataset.s==='mine')===mine()));$('challenge').checked=cfg.challenge;$('baja').checked=cfg.baja;$('f-border').hidden=!cfg.baja;$('home').value=cfg.home;
+ document.querySelectorAll('#time button').forEach(b=>press(b,b.dataset.t===cfg.time));document.querySelectorAll('.scope button').forEach(b=>press(b,(b.dataset.s==='mine')===mine()));$('challenge').checked=cfg.challenge;$('level').value=cfg.level;$('baja').checked=cfg.baja;$('f-border').hidden=!cfg.baja;$('home').value=cfg.home;
  document.querySelectorAll('#tabs button').forEach(b=>b.dataset.tab===tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
  for(const t of ['today','map','spots','settings'])$(t).hidden=t!==tab;
  if(tab==='today')today(all[day]);if(tab==='map')drawMap();if(tab==='spots')list();if(tab==='settings')logList();
@@ -135,6 +137,8 @@ function sheet(){
  <div class="two"><a class="btn" target="_blank" rel="noopener" href="https://www.surfline.com/search/${encodeURIComponent(s.name.split(' / ')[0])}">Surfline cams</a><a class="btn" target="_blank" rel="noopener" href="https://maps.apple.com/?daddr=${s.lat},${s.lon}">Directions</a></div><button class="btn" data-a="share">Share this session</button>
  ${cfg.home===s.name?'':'<button class="btn" data-a="home">Make this my home break</button>'}</div>`}
 async function get(u,ms=3e4){const r=await fetch(u,{signal:AbortSignal.timeout(ms)});if(!r.ok)throw Error(`${new URL(u).hostname} returned ${r.status}`);return r.json()}
+// One dropped request should not leave the whole app empty.
+const sure=u=>get(u,15e3).catch(()=>new Promise(r=>setTimeout(r,1500)).then(()=>get(u,15e3)));
 function use(raw){const{tides}=raw,m=SPOTS.map(s=>raw.m[s.pt]),w=SPOTS.map(s=>raw.w[s.pt]);data=SPOTS.map((s,n)=>{const off=w[n].hourly.time.indexOf(m[n].hourly.time[0]);if(off<0)throw Error('forecast times did not line up');
  const wh={...w[n].hourly};for(const k of ['wind_speed_10m','wind_direction_10m'])wh[k]=wh[k].slice(off);return{m:m[n],w:{...w[n],hourly:wh},off,tide:tides[s.tz]||{}}});at=raw.at;applyLive(raw);render()}
 const stamp=()=>'Updated '+new Date(at).toLocaleString('en-US',{weekday:'short',hour:'numeric',minute:'2-digit'});
@@ -180,26 +184,29 @@ let busy=false;
 async function load(){if(busy)return;busy=true;$('status').textContent=data?'Refreshing…':'';
  try{const q='latitude='+POINTS.map(s=>s.lat)+'&longitude='+POINTS.map(s=>s.lon)+`&timezone=${TZ}&cell_selection=sea&forecast_days=7`,PAST=2;
  const parts=['swell_wave','secondary_swell_wave','wind_wave'].flatMap(p=>[p+'_height',p+'_period',p+'_direction']),start=nowLA(new Date(Date.now()-PAST*864e5)).date.replaceAll('-',''),st=[...new Set(SPOTS.map(s=>s.tz))];
- const B=Object.values(BUOYS),[m,w,live,bm,...t]=await Promise.all([get(`https://marine-api.open-meteo.com/v1/marine?${q}&past_days=${PAST}&length_unit=imperial&hourly=${parts}`),
-  get(`https://api.open-meteo.com/v1/forecast?${q}&past_days=3&wind_speed_unit=mph&precipitation_unit=inch&hourly=wind_speed_10m,wind_direction_10m,precipitation&daily=sunrise,sunset`),
+ const B=Object.values(BUOYS),[m,w,live,bm,...t]=await Promise.all([sure(`https://marine-api.open-meteo.com/v1/marine?${q}&past_days=${PAST}&length_unit=imperial&hourly=${parts}`),
+  sure(`https://api.open-meteo.com/v1/forecast?${q}&past_days=3&wind_speed_unit=mph&precipitation_unit=inch&hourly=wind_speed_10m,wind_direction_10m,precipitation&daily=sunrise,sunset`),
   getLive().catch(()=>null),
   get(`https://marine-api.open-meteo.com/v1/marine?latitude=${B.map(b=>b[1])}&longitude=${B.map(b=>b[2])}&timezone=${TZ}&cell_selection=sea&forecast_days=7&past_days=${PAST}&length_unit=imperial&hourly=wave_height`).catch(()=>null),
-  ...st.map(s=>get(`https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=predictions&station=${s}&datum=MLLW&time_zone=lst_ldt&units=english&interval=h&format=json&begin_date=${start}&range=${192+PAST*24}`).catch(()=>({})))]);
+  ...st.map(s=>sure(`https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=predictions&station=${s}&datum=MLLW&time_zone=lst_ldt&units=english&interval=h&format=json&begin_date=${start}&range=${192+PAST*24}`).catch(()=>({})))]);
  const raw={key:LISTKEY,at:Date.now(),m,w,live,bm,tides:Object.fromEntries(st.map((s,i)=>[s,Object.fromEntries((t[i].predictions||[]).map(p=>[p.t.replace(' ','T'),+p.v]))]))};
  use(raw);$('status').textContent=stamp()+(t.some(x=>!x.predictions)?'. Some tide data is missing.':'');
  try{await(await caches.open('forecast')).put('./forecast.json',new Response(JSON.stringify(raw)))}catch{}
  }catch(e){if(data)$('status').textContent=stamp()+'. Could not refresh, showing the saved copy.';else $('out').innerHTML=`<p class="empty">Could not load the forecast. ${e.message}. Check your connection and reopen the app.</p>`}
  busy=false}
 $('fields').innerHTML=Object.entries(FIELDS).filter(([k])=>k!=='lat'&&k!=='lon').map(([k,[l]])=>`<label class="field" id="f-${k}">${l}<input type="number" step="any" data-k="${k}"></label>`).join('');
-function boardList(){$('boards').innerHTML=(quiver().length?`<div class="group">${quiver().map((b,i)=>`<div class="field"><span>${esc(b.name)}<small>Best around ${b.face[1]} to ${b.face[2]} ft</small></span><button class="ico" data-bdel="${i}" aria-label="Remove ${esc(b.name)}"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>`).join('')}</div>`:'<p class="mut">No boards, so the app skips board advice.</p>')+'<form id="badd" class="group"><label class="field">Board<input name="n" required maxlength="40" placeholder="Name and size"></label><label class="field">Good from (ft)<input name="a" type="number" min="0.5" max="20" step="0.5" required></label><label class="field">Good to (ft)<input name="b" type="number" min="1" max="30" step="0.5" required></label><button class="btn">Add board</button></form>'}
+const BOARDFORM='<form class="group"><label class="field">Board<input name="n" required maxlength="40" placeholder="Name and size"></label><label class="field">Good from (ft)<input name="a" type="number" min="0.5" max="20" step="0.5" required></label><label class="field">Good to (ft)<input name="b" type="number" min="1" max="30" step="0.5" required></label><button class="btn">Add board</button></form>';
+function readBoard(el){const f=new FormData(el),a=+f.get('a'),b=Math.max(a+.5,+f.get('b')),name=f.get('n').trim();return name&&a>0?{name,face:[+(a*.65).toFixed(1),a,b,+(b*1.3).toFixed(1)]}:null}
+function boardList(){$('boards').innerHTML=(quiver().length?`<div class="group">${quiver().map((b,i)=>`<div class="field"><span>${esc(b.name)}<small>Best around ${b.face[1]} to ${b.face[2]} ft</small></span><button class="ico" data-bdel="${i}" aria-label="Remove ${esc(b.name)}"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>`).join('')}</div>`:'<p class="mut">No boards, so the app skips board advice.</p>')+BOARDFORM}
 $('boards').onclick=e=>{const b=e.target.closest('[data-bdel]');if(b){cfg.boards=quiver().filter((_,i)=>i!==+b.dataset.bdel);save();boardList()}};
-$('boards').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target),a=+f.get('a'),b=Math.max(a+.5,+f.get('b')),n=f.get('n').trim();if(!n)return;cfg.boards=[...quiver(),{name:n,face:[+(a*.65).toFixed(1),a,b,+(b*1.3).toFixed(1)]}];save();boardList()};
+$('boards').onsubmit=e=>{e.preventDefault();const b=readBoard(e.target);if(b){cfg.boards=[...quiver(),b];save();boardList()}};
 boardList();
 const fill=()=>document.querySelectorAll('[data-k]').forEach(e=>e.value=cfg[e.dataset.k]);fill();
 const changed=()=>{save();render()};
 $('fields').onchange=e=>{const v=parseFloat(e.target.value);if(Number.isFinite(v)){cfg[e.target.dataset.k]=v;changed()}else fill()};
 $('tabs').onclick=e=>{const b=e.target.closest('button');if(b){tab=b.dataset.tab;render();scrollTo(0,0)}};
 $('time').onclick=e=>{const b=e.target.closest('button');if(b){cfg.time=b.dataset.t;changed()}};
+$('level').innerHTML=LEVELOPTS;$('level').onchange=e=>{cfg.level=e.target.value;changed()};
 for(const k of ['challenge','baja'])$(k).onchange=e=>{cfg[k]=e.target.checked;changed()};
 for(const x of document.querySelectorAll('.scope'))x.onclick=e=>{const b=e.target.closest('button');if(b){cfg.scope=b.dataset.s;changed()}};
 $('home').innerHTML=[...new Set(SPOTS.map(s=>s.area))].map(a=>`<optgroup label="${a}">${SPOTS.filter(s=>s.area===a).map(s=>`<option>${s.name}</option>`).join('')}</optgroup>`).join('');
@@ -243,18 +250,36 @@ async function shareSession(btn){const s=SPOTS[open],r=session(open,day,true),ur
 // Links from Share open that spot and day, once.
 let link=new URLSearchParams(location.search);
 function openLink(){const n=SPOTS.findIndex(s=>s.name===renamed(link?.get('spot'))),d=link?.get('day');link=null;history.replaceState(null,'',location.pathname);if(n<0)return false;show(n,data[0].w.daily.time.includes(d)&&d>=nowLA().date?d:undefined);return true}
-// First run: home break, favorites, boards. Existing choices are filled in.
-const BASIC=[['Longboard',[.5,1,3,5]],['Fish',[1.2,2,4,6]],['Shortboard',[2,3,6.5,8.5]],['Step-up',[5,6.5,11,14]]].map(([name,face])=>({name,face}));
+// First run: home break, level, favorites, boards. Existing choices are filled in.
+const BASIC=[['Foamie',[.5,1,3,4.5]],['Longboard',[.5,1,4,6]],['Mid-length',[1,2,5.5,8]],['Fish',[1.2,2,4,6]],['Shortboard',[2,3,6.5,8.5]],['Step-up',[5,6.5,11,14]]].map(([name,face])=>({name,face}));
 let pick;
-function setup(){pick={home:cfg.home,fav:new Set(cfg.fav),b:'keep'};drawSetup();$('setup').showModal()}
-function drawSetup(){const h=SPOTS.find(s=>s.name===pick.home),near=SPOTS.filter(s=>s!==h).map(s=>[Math.hypot(s.lat-h.lat,(s.lon-h.lon)*.84),s.name]).sort((a,b)=>a[0]-b[0]).slice(0,12).map(x=>x[1]),names=[...new Set([...near,...[...pick.fav].filter(x=>x!==pick.home)])];
- $('setup').innerHTML=`<div class="in"><h2 tabindex="-1" autofocus style="margin-top:4px">Set up your spots</h2><p class="mut">Your favorites lead the app. You can change all of this later.</p>
- <div class="group" style="margin-top:14px"><label class="field">Home break<select id="shome">${$('home').innerHTML}</select></label><label class="field">Boards<select id="sboards"><option value="keep">${esc(quiver()[0]?.name||'None')}${quiver().length>1?` and ${quiver().length-1} more`:''}</option><option value="basic">Longboard, fish, shortboard, step-up</option><option value="none">Skip board advice</option></select></label></div>
- <h2>Where else do you surf?</h2><div class="chips">${names.map(n=>`<button data-c="${n}" aria-pressed="${pick.fav.has(n)}">${n}</button>`).join('')}</div><p class="mut">Star any other spot later from Spots or the map.</p><button class="btn save" data-done>Done</button></div>`;$('shome').value=pick.home;$('sboards').value=pick.b}
-$('setup').onchange=e=>{if(e.target.id==='shome'){if(pick.fav.size===1&&pick.fav.has(pick.home))pick.fav.clear();pick.fav.delete(pick.home);pick.home=e.target.value;drawSetup();$('shome').focus()}else pick.b=e.target.value};
-$('setup').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.c){const n=b.dataset.c;pick.fav.has(n)?pick.fav.delete(n):pick.fav.add(n);press(b,pick.fav.has(n))}
- else{cfg.fav=[...new Set([pick.home,...pick.fav])];cfg.scope=cfg.fav.length>1?'mine':'all';if(pick.home!==cfg.home)setHome(pick.home);if(pick.b!=='keep'){cfg.boards=pick.b==='none'?[]:BASIC;boardList()}$('setup').close()}};
-$('setup').onclose=()=>{cfg.setup=true;changed()};
+function setup(){const own=quiver().map(b=>({b,on:true}));pick={home:cfg.home,level:cfg.level,fav:new Set(cfg.fav),boards:[...own,...BASIC.filter(b=>!own.some(o=>o.b.name===b.name)).map(b=>({b,on:false}))]};drawSetup();$('setup').showModal()}
+function drawSetup(){const h=SPOTS.find(s=>s.name===pick.home),near=SPOTS.filter(s=>s!==h&&!s.skip).map(s=>[Math.hypot(s.lat-h.lat,(s.lon-h.lon)*.84),s.name]).sort((a,b)=>a[0]-b[0]).slice(0,12).map(x=>x[1]),names=[...new Set([...near,...[...pick.fav].filter(x=>x!==pick.home)])];
+ $('setup').innerHTML=`<div class="in"><h2 tabindex="-1" autofocus style="margin-top:4px">Make it yours</h2><p class="mut">Saved only on this device. You can change all of it later in Settings.</p>
+ <div class="group" style="margin-top:14px"><label class="field">Home break<select id="shome">${$('home').innerHTML}</select></label><label class="field">Level<select id="slevel">${LEVELOPTS}</select></label></div><button class="btn" data-near>Find the spot nearest me</button>
+ <h2>Favorite spots</h2><p class="mut">Your home break is included. Star any other spot later.</p><div class="chips">${names.map(n=>`<button data-c="${n}" aria-pressed="${pick.fav.has(n)}">${n}</button>`).join('')}</div>
+ <h2>Your boards</h2><p class="mut">Pick what you ride, or skip this to hide board advice.</p><div class="chips">${pick.boards.map((x,i)=>`<button data-b="${i}" aria-pressed="${x.on}">${esc(x.b.name)}</button>`).join('')}</div>
+ <details><summary>Add a specific board</summary>${BOARDFORM.replace('Add board','Add this board')}</details><button class="btn save" data-done>Done</button></div>`;$('shome').value=pick.home;$('slevel').value=pick.level}
+function pickHome(n){if(pick.fav.size===1&&pick.fav.has(pick.home))pick.fav.clear();pick.fav.delete(n);pick.home=n;drawSetup();$('shome').focus()}
+$('setup').onchange=e=>{if(e.target.id==='shome')pickHome(e.target.value);if(e.target.id==='slevel')pick.level=e.target.value};
+$('setup').onsubmit=e=>{e.preventDefault();const b=readBoard(e.target);if(b){pick.boards.push({b,on:true});const y=$('setup').scrollTop;drawSetup();$('setup').scrollTop=y}};
+$('setup').onclick=e=>{const b=e.target.closest('button');if(!b||b.closest('form'))return;const x=b.dataset;
+ if(x.c){pick.fav.has(x.c)?pick.fav.delete(x.c):pick.fav.add(x.c);press(b,pick.fav.has(x.c))}
+ else if(x.b){const p=pick.boards[x.b];p.on=!p.on;press(b,p.on)}
+ else if('near'in x)navigator.geolocation.getCurrentPosition(g=>{const{latitude:la,longitude:lo}=g.coords;pickHome(SPOTS.filter(s=>!s.skip).map(s=>[Math.hypot(s.lat-la,(s.lon-lo)*.84),s.name]).sort((a,b)=>a[0]-b[0])[0][1])},()=>{b.textContent='Location is unavailable. Choose from the list.'});
+ else if('done'in x){cfg.level=pick.level;cfg.boards=pick.boards.filter(p=>p.on).map(p=>p.b);cfg.fav=[...new Set([pick.home,...pick.fav])];cfg.scope=cfg.fav.length>1?'mine':'all';if(pick.home!==cfg.home)setHome(pick.home);boardList();$('setup').close()}};
+$('setup').onclose=()=>{cfg.setup=true;if(!cfg.fav.length)cfg.fav=[cfg.home];changed()};
+// Move a setup between devices with a code. Anything pasted is checked field by field before it is used.
+const KEEP=['home','fav','boards','level','challenge','baja','scope','wd','we','border','leave','lat','lon','log'];
+const exportCode=()=>'PO1.'+btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(Object.fromEntries(KEEP.map(k=>[k,k==='boards'?quiver():cfg[k]]))))));
+function importCode(t){const x=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(t.trim().replace(/^PO1\./,'')),c=>c.charCodeAt(0)))),known=n=>SPOTS.some(s=>s.name===n),num=Number.isFinite,out={};
+ if(!known(x.home))throw Error('no home');out.home=x.home;out.fav=(x.fav||[]).filter(known);
+ out.boards=(x.boards||[]).filter(b=>typeof b?.name==='string'&&b.face?.length===4&&b.face.every(num)).slice(0,30).map(b=>({name:b.name.slice(0,40),face:b.face,...(num(b.clean)&&{clean:b.clean}),...(Array.isArray(b.types)&&{types:b.types.map(String)})}));
+ if(LEVELS[x.level])out.level=x.level;for(const k of ['challenge','baja'])out[k]=!!x[k];if(['mine','all'].includes(x.scope))out.scope=x.scope;
+ for(const k in FIELDS)if(num(x[k]))out[k]=x[k];
+ out.log=(x.log||[]).filter(r=>known(r?.spot)&&/^\d{4}-\d\d-\d\d$/.test(r.date)&&[r.h,r.q,r.z].every(num)&&[-1,0,1].includes(r.rq)&&[-1,0,1].includes(r.rz)).slice(-500);return out}
+$('export').onclick=async()=>{const code=exportCode();try{await navigator.clipboard.writeText(code);$('export').textContent='Copied. Paste it in Settings on the other device.'}catch{$('code').value=code;$('movemsg').textContent='Copy the code from the box.'}};
+$('import').onclick=()=>{try{Object.assign(cfg,importCode($('code').value),{setup:true});$('code').value='';fill();boardList();if(map)map.setView(homeAt(),12);changed();$('movemsg').textContent='Setup loaded.'}catch{$('movemsg').textContent='That code did not work. Copy it again from the other device.'}};
 $('again').onclick=setup;
 const phone=/iPhone|iPad/.test(navigator.userAgent),installed=navigator.standalone||matchMedia('(display-mode: standalone)').matches;
 if(phone&&!installed&&!cfg.noInstall){$('install').hidden=false;$('install').innerHTML='<img src="icons/180.png?v=2" alt=""><p><b>Put this on your Home Screen</b><br>In Safari, tap Share, then Add to Home Screen.</p><button class="ico" aria-label="Dismiss"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>';$('install').querySelector('button').onclick=()=>{cfg.noInstall=true;save();$('install').hidden=true}}
