@@ -48,8 +48,8 @@ S('Salsipuedes','Baja',31.980,-116.790,'point',250,[210,305],[0,3.5],[2.5,4,10,1
 S('San Miguel','Baja',31.901,-116.730,'point',220,[235,295],[0,3],[2,3.5,9,13],.94,{baja:1,runoff:1,note:'Rocky entry.'})];
 const FIELDS={lat:['Home latitude',32.797],lon:['Home longitude',-117.25],wd:['Weekday max drive (min)',45],we:['Weekend max drive (min)',300],border:['Border crossing allowance (min)',90],leave:['Earliest departure (hour, 0-23)',4]};
 // Live stations. Buoys correct swell size; wind stations correct the next few hours within 12 miles.
-const BUOYS={'46225':['Torrey Pines',32.933,-117.391],'46258':['Mission Bay',32.749,-117.502],'46232':['Point Loma South',32.517,-117.425],'46224':['Oceanside',33.178,-117.472],'46277':['Green Beach',33.336,-117.659],'46253':['San Pedro South',33.576,-118.182],'46221':['Santa Monica Bay',33.86,-118.641],'46218':['Harvest',34.452,-120.78],'46215':['Diablo Canyon',35.204,-120.859]};
-const WINDS={LJAC1:['Scripps Pier',32.867,-117.257],ICAC1:['Santa Monica Pier',34.008,-118.5]};
+const BUOYS={'46225':['Torrey Pines',32.933,-117.391,'100'],'46258':['Mission Bay',32.749,-117.502,'220'],'46232':['Point Loma South',32.517,-117.425,'191'],'46224':['Oceanside',33.178,-117.472,'045'],'46277':['Green Beach',33.336,-117.659,'271'],'46253':['San Pedro South',33.576,-118.182,'213'],'46221':['Santa Monica Bay',33.86,-118.641,'028'],'46218':['Harvest',34.452,-120.78,'071'],'46215':['Diablo Canyon',35.204,-120.859,'076']};
+const WINDS={LJAC1:['Scripps Pier',32.867,-117.257,9410230],ICAC1:['Santa Monica Pier',34.008,-118.5,9410840]};
 const BUOY_FOR={'San Diego':'46258','North County':'46225','Orange County':'46277','Los Angeles':'46221','Central CA':'46215','Baja':'46232','La Jolla Shores':'46225','Scripps Pier':'46225',"Black's":'46225','Oceanside Harbor':'46224','Newport 56th St':'46253','Huntington Pier':'46253','Jalama':'46218'};
 const $=id=>document.getElementById(id), D=Math.PI/180;
 let cfg={time:'any',challenge:false,fav:['Pacific Beach'],home:'Pacific Beach',only:false,log:[]}; for(const k in FIELDS)cfg[k]=FIELDS[k][1];

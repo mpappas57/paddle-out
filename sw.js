@@ -1,5 +1,5 @@
 // Network first, so updates arrive right away; the saved copy covers bad signal at the beach.
-const V='shell-6',F=['./','style.css','engine.js','app.js','manifest.webmanifest','vendor/leaflet.js','vendor/leaflet.css','icons/180.png','icons/192.png','icons/512.png','icons/mark.png'];
+const V='shell-7',F=['./','style.css','engine.js','app.js','manifest.webmanifest','vendor/leaflet.js','vendor/leaflet.css','icons/180.png','icons/192.png','icons/512.png','icons/mark.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(V).then(c=>c.addAll(F.map(u=>new Request(u,{cache:'no-cache'})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('shell-')&&x!==V).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).origin!==location.origin)return;

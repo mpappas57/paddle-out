@@ -105,7 +105,7 @@ function sheet(){
  <details><summary>Hourly table</summary><table><tr><th>Time<th>Score<th>Faces<th>Wind<th>Tide</tr>${hs.map(h=>`<tr><td>${hr(h.h)}<td>${Math.round(h.score)}<td>${range(h.face)}<td>${wind(h)}<td>${tide(h)}</tr>`).join('')}</table></details>
  <div class="two"><a class="btn" target="_blank" rel="noopener" href="https://www.surfline.com/search/${encodeURIComponent(s.name.split(' / ')[0])}">Surfline cams</a><a class="btn" target="_blank" rel="noopener" href="https://maps.apple.com/?daddr=${s.lat},${s.lon}">Directions</a></div>
  ${cfg.home===s.name?'':'<button class="btn" data-a="home">Make this my home break</button>'}</div>`}
-async function get(u){const r=await fetch(u);if(!r.ok)throw Error(`${new URL(u).hostname} returned ${r.status}`);return r.json()}
+async function get(u,ms=3e4){const r=await fetch(u,{signal:AbortSignal.timeout(ms)});if(!r.ok)throw Error(`${new URL(u).hostname} returned ${r.status}`);return r.json()}
 function use(raw){const{m,w,tides}=raw;data=SPOTS.map((s,n)=>{const off=w[n].hourly.time.indexOf(m[n].hourly.time[0]);if(off<0)throw Error('forecast times did not line up');
  const wh={...w[n].hourly};for(const k of ['wind_speed_10m','wind_direction_10m'])wh[k]=wh[k].slice(off);return{m:m[n],w:{...w[n],hourly:wh},off,tide:tides[s.tz]||{}}});at=raw.at;applyLive(raw);render()}
 const stamp=()=>'Updated '+new Date(at).toLocaleString('en-US',{weekday:'short',hour:'numeric',minute:'2-digit'});
@@ -128,14 +128,32 @@ function liveTxt(n){const{wave:w,wind:v}=data[n].live,x=[];
  if(w){const p=Math.round((w.ratio-1)*100);x.push(`${w.name} buoy, ${clock(w.t)}: ${w.ft.toFixed(1)} ft${w.s?` at ${Math.round(w.s)}s`:''}${w.dir!=null?' '+compass(w.dir):''}. The forecast said ${w.mod.toFixed(1)} ft, so ${Math.abs(p)<5?'it is on track':`near-term swell is adjusted ${p>0?'up':'down'} ${Math.abs(p)}%`}.`)}
  if(v)x.push(`${v.name} wind, ${clock(v.t)}: ${v.mph<1?'calm':`${Math.round(v.mph)} mph ${compass(v.dir)}`}.`);
  return x.length?x.join(' '):data[n].live.why}
-const LIVE=['localhost','127.0.0.1'].includes(location.hostname)?'live.json':'https://raw.githubusercontent.com/mpappas57/paddle-out/live/live.json';
+// Live readings come straight from Scripps and NOAA, so nothing has to run in the background. The GitHub job's copy is only a backup.
+const BACKUP='https://raw.githubusercontent.com/mpappas57/paddle-out/live/live.json';
+async function getLive(){
+ const iso=t=>t.replace(' ','T')+'Z';
+ // Scripps' CDIP server runs these buoys. Ask how many samples exist, then read the last three and keep the newest good one.
+ const buoys=Object.entries(BUOYS).map(async([k,v])=>{const base=`https://thredds.cdip.ucsd.edu/thredds/dodsC/cdip/realtime/${v[3]}p1_rt.nc`;
+  const head=await fetch(base+'.dds?waveTime',{signal:AbortSignal.timeout(12e3)});if(head.status===404)return{};// buoy is out of service
+  const n=+(await head.text()).match(/waveTime = (\d+)/)?.[1];if(!(n>=3))throw Error('no samples');
+  const r=await fetch(`${base}.ascii?${['waveTime','waveHs','waveTp','waveDp','waveFlagPrimary'].map(x=>`${x}%5B${n-3}:1:${n-1}%5D`).join(',')}`,{signal:AbortSignal.timeout(12e3)});
+  if(!r.ok)throw Error('buoy '+r.status);const txt=await r.text(),col=x=>txt.match(new RegExp(x+'\\[3\\]\\s+([^\\n]+)'))[1].split(',').map(Number);
+  const [t,h,p,d,f]=['waveTime','waveHs','waveTp','waveDp','waveFlagPrimary'].map(col),i=f.lastIndexOf(1);
+  if(i<0||!(h[i]>0))throw Error('no good sample');
+  // Times mark the start of a sample about 26 minutes long, so report when it finished.
+  return{[k]:{wave:{t:new Date((t[i]+1560)*1e3).toISOString(),ft:h[i]*3.28084,s:p[i],dir:d[i]}}}});
+ const winds=Object.entries(WINDS).map(([k,v])=>get(`https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=wind&station=${v[3]}&date=latest&time_zone=gmt&units=english&format=json`,12e3)
+  .then(j=>{const x=j.data[0],mph=+x.s*1.15078,dir=+x.d;if(x.s===''||x.d===''||!Number.isFinite(mph+dir))throw Error('no wind reading');return{[k]:{wind:{t:iso(x.t),mph,dir}}}}));
+ const got=await Promise.allSettled([...buoys,...winds]),live=Object.assign({},...got.filter(x=>x.status==='fulfilled').map(x=>x.value));
+ if(got.some(x=>x.status==='rejected')){const b=await get(BACKUP,8e3).catch(()=>null);if(b)return{stations:{...b.stations,...live}}}
+ return Object.keys(live).length?{stations:live}:null}
 let busy=false;
 async function load(){if(busy)return;busy=true;$('status').textContent=data?'Refreshing…':'';
  try{const q='latitude='+SPOTS.map(s=>s.lat)+'&longitude='+SPOTS.map(s=>s.lon)+`&timezone=${TZ}&cell_selection=sea&forecast_days=7`,PAST=2;
  const parts=['swell_wave','secondary_swell_wave','wind_wave'].flatMap(p=>[p+'_height',p+'_period',p+'_direction']),start=nowLA(new Date(Date.now()-PAST*864e5)).date.replaceAll('-',''),st=[...new Set(SPOTS.map(s=>s.tz))];
  const B=Object.values(BUOYS),[m,w,live,bm,...t]=await Promise.all([get(`https://marine-api.open-meteo.com/v1/marine?${q}&past_days=${PAST}&length_unit=imperial&hourly=${parts}`),
   get(`https://api.open-meteo.com/v1/forecast?${q}&past_days=3&wind_speed_unit=mph&precipitation_unit=inch&hourly=wind_speed_10m,wind_direction_10m,precipitation&daily=sunrise,sunset`),
-  get(LIVE.startsWith('http')?LIVE:new URL(LIVE,location).href).catch(()=>null),
+  getLive().catch(()=>null),
   get(`https://marine-api.open-meteo.com/v1/marine?latitude=${B.map(b=>b[1])}&longitude=${B.map(b=>b[2])}&timezone=${TZ}&cell_selection=sea&forecast_days=7&past_days=${PAST}&length_unit=imperial&hourly=wave_height`).catch(()=>null),
   ...st.map(s=>get(`https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=predictions&station=${s}&datum=MLLW&time_zone=lst_ldt&units=english&interval=h&format=json&begin_date=${start}&range=${192+PAST*24}`).catch(()=>({})))]);
  const raw={key:SPOTS.map(s=>s.name).join(),at:Date.now(),m,w,live,bm,tides:Object.fromEntries(st.map((s,i)=>[s,Object.fromEntries((t[i].predictions||[]).map(p=>[p.t.replace(' ','T'),+p.v]))]))};
