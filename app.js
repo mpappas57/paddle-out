@@ -4,21 +4,24 @@ const nowLA=(when=new Date())=>{const p=Object.fromEntries(new Intl.DateTimeForm
 const wd=(d,o)=>new Date(d+'T12:00Z').toLocaleDateString('en-US',{timeZone:'UTC',...o});
 const isWE=d=>[0,6].includes(new Date(d+'T12:00Z').getUTCDay());
 const inTime=h=>({any:true,am:h<=8,mid:h>=9&&h<=14,pm:h>=15})[cfg.time];
+// Hours between the sun reaching a given angle below the horizon and sunrise: 6 degrees is first light, 12 is dawn.
+function beforeRise(date,lat,deg){const doy=(Date.parse(date)-Date.parse(date.slice(0,4)+'-01-01'))/864e5+1,dec=-23.44*Math.cos(2*Math.PI*(doy+10)/365.25)*D;
+ const H=a=>Math.acos((Math.sin(-a*D)-Math.sin(lat*D)*Math.sin(dec))/(Math.cos(lat*D)*Math.cos(dec)))/D/15;return H(deg)-H(.833)}
 // Best two-hour session for one spot. free=true ignores drive limits and filters.
 function session(n,date,free){
  const s=SPOTS[n],d=data[n],mins=drive(s),we=isWE(date),now=nowLA();
  if(!free&&mins>(we?cfg.we:cfg.wd))return null;
  const k=d.w.daily.time.indexOf(date);if(k<0)return null;
- const toH=x=>+x.slice(11,13)+x.slice(14,16)/60,rise=toH(d.w.daily.sunrise[k]),set=toH(d.w.daily.sunset[k]),hours=[];
- d.m.hourly.time.forEach((t,i)=>{if(t.slice(0,10)!==date)return;const h=+t.slice(11,13);if(h<5||h>=set)return;const e=evalHour(s,d,i);if(e)hours.push({...e,h,dark:h<rise-.75})});
+ const toH=x=>+x.slice(11,13)+x.slice(14,16)/60,rise=toH(d.w.daily.sunrise[k]),set=toH(d.w.daily.sunset[k]),first=rise-beforeRise(date,s.lat,6),dawn=rise-beforeRise(date,s.lat,12),hours=[];
+ d.m.hourly.time.forEach((t,i)=>{if(t.slice(0,10)!==date)return;const h=+t.slice(11,13);if(h<5||h>=set)return;const e=evalHour(s,d,i);if(e)hours.push({...e,h,dark:h<dawn-1/12})});
  let best=null;
  for(let j=0;j+1<hours.length;j++){const a=hours[j],b=hours[j+1];
   if(b.h!==a.h+1||a.dark||b.h+.5>set||(date===now.date&&a.h<now.h+(free?-1:mins/60)))continue;
   if(!free&&(a.h-mins/60<cfg.leave||!inTime(a.h)))continue;
   const q=(a.score+b.score)/2;if(!best||q>best.q)best={...a,q}}
- if(!best)return free&&hours.length?{s,n,hours,mins,rise,set,rain:0,best:null}:null;
+ if(!best)return free&&hours.length?{s,n,hours,mins,rise,set,first,dawn,rain:0,best:null}:null;
  const rain=d.w.hourly.precipitation.slice(Math.max(0,d.off+best.i-72),d.off+best.i).reduce((a,b)=>a+(b||0),0);
- return{s,n,best,hours,mins,rise,set,rain,rank:Math.max(0,best.q-mins*(we?.05:.2)-(rain>=.2?(s.runoff?15:8):0))}}
+ return{s,n,best,hours,mins,rise,set,first,dawn,rain,rank:Math.max(0,best.q-mins*(we?.05:.2)-(rain>=.2?(s.runoff?15:8):0))}}
 const rank=date=>SPOTS.map((s,n)=>cfg.only&&!cfg.fav.includes(s.name)?null:session(n,date)).filter(Boolean).sort((a,b)=>b.rank-a.rank);
 const verdict=q=>['Skip it','Marginal','Worth a surf','Good','Excellent'][ri(q)];
 const ri=x=>{const q=Math.round(x);return q>=75?4:q>=58?3:q>=40?2:q>=22?1:0};
@@ -58,7 +61,7 @@ function today(rs){
  const hn=SPOTS.findIndex(s=>s.name===cfg.home),r=rs[0];let html='';
  if(!r)html=`<p class="empty">No sessions fit. ${cfg.only?'Turn off Favorites only in Settings, or try':'Try'} another day or time, or raise your drive limit in Settings.</p>`;
  else{const b=r.best,bd=board(r.s,b);
- html=`<article class="hero" data-n="${r.n}"><div class="eyebrow"><div><h1>${r.s.name}</h1><p class="when">${b.q<22?'Rest day. Least bad, ':''}${span2(b.h)}</p></div><div>${sc(b.q)}<div class="lab">${verdict(b.q)}</div></div></div>
+ html=`<article class="hero" data-n="${r.n}"><div class="eyebrow"><div><h1>${r.s.name}</h1><p class="when">${b.q<22?'Rest day. Least bad, ':''}${span2(b.h)}</p>${b.h<r.first?`<small>First light ${sun(r.first)}</small>`:''}</div><div>${sc(b.q)}<div class="lab">${verdict(b.q)}</div></div></div>
  <p>${why(b)}</p>
  <div class="hbars" aria-hidden="true">${r.hours.map((h,i)=>`<div class="${h.h===b.h||h.h===b.h+1?'on':h.dark?'dk':''}"><span><i style="height:${Math.max(4,h.score)}%"></i></span>${h.h===b.h||(h.h-b.h)%2===0?hr(h.h).slice(0,-1):'&nbsp;'}</div>`).join('')}</div>
  <dl class="stats"><div><dt>Faces</dt><dd>${range(b.face)}<small>${Math.round(b.main.t)}s ${compass(b.main.dir)} ${arr(b.main.dir)}</small></dd></div><div><dt>Wind</dt><dd>${Math.round(b.sp)} mph ${arr(b.wd)}<small>${compass(b.wd)}, ${b.wind.t}</small></dd></div><div><dt>Tide</dt><dd>${b.tide==null?'–':b.tide.toFixed(1)+' ft'}<small>${b.rising==null?'':b.rising?'Rising':'Falling'}</small></dd></div></dl>
@@ -92,7 +95,7 @@ function sheet(){
  const td=hs.filter(h=>h.tide!=null),lo=Math.min(-1,...td.map(h=>h.tide)),hi=Math.max(6,...td.map(h=>h.tide)),y=t=>(hi-t)/(hi-lo)*100;
  const week=data[0].w.daily.time.filter(d=>d>=nowLA().date).map(d=>[d,session(open,d,true)]);
  el.innerHTML=`<div class="in"><div class="head"><h2 id="sheetname" tabindex="-1" autofocus>${s.name}</h2><button class="ico" data-a="fav" aria-pressed="${fav}" aria-label="Favorite"><svg viewBox="0 0 24 24"><path d="m12 3 2.700 5.800 6.300.8-4.600 4.400 1.200 6.300L12 17.200 6.400 20.300 7.600 14 3 9.600l6.300-.8Z"/></svg></button><button class="ico" data-a="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
- <p class="mut">${s.area}, ${s.type} break, ${dur(r.mins)} away. Sunrise ${sun(r.rise)}, sunset ${sun(r.set)}.</p>
+ <p class="mut">${s.area}, ${s.type} break, ${dur(r.mins)} away. </p><p class="mut">Dawn ${sun(r.dawn)}, first light ${sun(r.first)}, sunrise ${sun(r.rise)}, sunset ${sun(r.set)}</p>
  <div class="read" aria-live="polite"><div class="row">${sc(b.score)}<span><b>${verdict(b.score)}</b><small>${wd(day,{weekday:'long'})} at ${hr(b.h)}${b.dark?' (still dark)':''}, bring the ${board(s,b).name}</small></span></div>
  <dl class="stats"><div><dt>Faces</dt><dd>${range(b.face)}</dd></div><div><dt>Swell</dt><dd>${b.main.h.toFixed(1)} ft<small>${Math.round(b.main.t)}s ${compass(b.main.dir)} ${arr(b.main.dir)}</small></dd></div><div><dt>Wind</dt><dd>${Math.round(b.sp)} mph<small>${compass(b.wd)} ${arr(b.wd)}</small></dd></div><div><dt>Tide</dt><dd>${b.tide==null?'–':b.tide.toFixed(1)+' ft'}<small>${b.rising==null?'':b.rising?'Rising':'Falling'}</small></dd></div></dl></div>
  ${plot('Session score','Tap an hour',h=>h.score,100,h=>'r'+ri(h.score))}${plot('Face height',`Peak ${range(mx===4?Math.max(...hs.map(h=>h.face)):mx)}`,h=>h.face,mx,()=>'f')}
