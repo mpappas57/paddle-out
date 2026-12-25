@@ -20,8 +20,15 @@ function session(n,date,free){
  const rain=d.w.hourly.precipitation.slice(Math.max(0,d.off+best.i-72),d.off+best.i).reduce((a,b)=>a+(b||0),0);
  return{s,n,best,hours,mins,rain,rank:Math.max(0,best.q-mins*(we?.05:.2)-(rain>=.2?(s.runoff?15:8):0))}}
 const rank=date=>SPOTS.map((s,n)=>cfg.only&&!cfg.fav.includes(s.name)?null:session(n,date)).filter(Boolean).sort((a,b)=>b.rank-a.rank);
-const verdict=q=>q>=75?'Excellent':q>=58?'Good':q>=40?'Worth a surf':q>=22?'Marginal':'Skip it';
-const sc=q=>`<span class="sc s${q>=68?3:q>=45?2:q>=22?1:0}">${q==null?'–':Math.round(q)}</span>`;
+const verdict=q=>['Skip it','Marginal','Worth a surf','Good','Excellent'][ri(q)];
+const ri=x=>{const q=Math.round(x);return q>=75?4:q>=58?3:q>=40?2:q>=22?1:0};
+const sc=q=>`<span class="sc r${ri(q||0)}">${q==null?'–':Math.round(q)}</span>`;
+// Swell and wind directions are where they come from, so the arrow points the other way.
+const arr=d=>`<svg class="arr" viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate(${Math.round(d+180)}deg)"><path d="M12 21V4M5 11l7-7 7 7"/></svg>`;
+const strip=r=>`<span class="strip" aria-hidden="true">${r.hours.map(h=>`<i class="r${ri(h.score)}"></i>`).join('')}</span>`;
+const key='<p class="key">'+['Skip it','Marginal','Worth a surf','Good','Excellent'].map((t,i)=>`<span><i class="r${i}"></i>${t}</span>`).join('')+'</p>';
+const cap=x=>x[0].toUpperCase()+x.slice(1);
+const span2=h=>`${hr(h).slice(0,h<12&&h+2>=12?undefined:-2)} to ${hr(h+2)}`;
 const range=f=>{const a=Math.max(1,Math.round(f*.85)),b=Math.max(a+1,Math.round(f*1.15));return f<.8?'under 1 ft':`${a}-${b} ft`};
 const wind=b=>b.sp<4?'nearly calm':`${Math.round(b.sp)} mph ${compass(b.wd)}, ${b.wind.t}`;
 const tide=b=>b.tide==null?'unavailable':`${b.tide.toFixed(1)} ft${b.rising==null?'':b.rising?', rising':', falling'}`;
@@ -39,29 +46,36 @@ function render(){
  if(!data)return;
  const dates=data[0].w.daily.time.filter(d=>d>=nowLA().date).slice(0,7),all={};for(const d of dates)all[d]=rank(d);
  if(!dates.includes(day))day=session(0,dates[0],true)?.best||!dates[1]?dates[0]:dates[1];
- $('days').innerHTML=dates.map((d,i)=>`<button data-d="${d}" aria-pressed="${d===day}"><small>${i?wd(d,{weekday:'short'}):'Today'} ${wd(d,{day:'numeric'})}</small><b>${all[d][0]?Math.round(all[d][0].best.q):'–'}</b></button>`).join('');
+ $('days').innerHTML=dates.map((d,i)=>`<button data-d="${d}" aria-pressed="${d===day}" aria-label="${wd(d,{weekday:'long',day:'numeric'})}, ${all[d][0]?verdict(all[d][0].best.q):'no sessions'}"><small>${i?wd(d,{weekday:'short'}):'Today'}</small><b>${wd(d,{day:'numeric'})}</b><i class="r${all[d][0]?ri(all[d][0].best.q):0}"></i></button>`).join('');
  $('days').hidden=tab==='settings';
- document.querySelectorAll('#time button').forEach(b=>press(b,b.dataset.t===cfg.time));press($('only'),cfg.only);press($('challenge'),cfg.challenge);
+ document.querySelectorAll('#time button').forEach(b=>press(b,b.dataset.t===cfg.time));$('only').checked=cfg.only;$('challenge').checked=cfg.challenge;$('home').value=cfg.home;
  document.querySelectorAll('#tabs button').forEach(b=>b.dataset.tab===tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
  for(const t of ['today','map','spots','settings'])$(t).hidden=t!==tab;
  if(tab==='today')today(all[day]);if(tab==='map')drawMap();if(tab==='spots')list();
  if(open!=null)sheet()}
 function today(rs){
- const hn=SPOTS.findIndex(s=>s.name===cfg.home),h=session(hn,day,true),r=rs[0];let html='';
- if(!r)html=`<p class="empty">No sessions fit. ${cfg.only?'Turn off Favorites only, try':'Try'} another day or time, or raise your drive limit in Settings.</p>`;
+ const hn=SPOTS.findIndex(s=>s.name===cfg.home),r=rs[0];let html='';
+ if(!r)html=`<p class="empty">No sessions fit. ${cfg.only?'Turn off Favorites only in Settings, or try':'Try'} another day or time, or raise your drive limit in Settings.</p>`;
  else{const b=r.best,bd=board(r.s,b);
- html=`<button class="hero" data-n="${r.n}"><h1>${b.q<22?`Rest day. Least bad is ${r.s.name} at ${hr(b.h)}`:`Go to ${r.s.name} at ${hr(b.h)}`}</h1><p>${why(b)}</p>
- <dl class="facts"><div><dt>Faces</dt><dd>${range(b.face)}</dd></div><div><dt>Wind</dt><dd>${wind(b)}</dd></div><div><dt>Tide</dt><dd>${tide(b)}</dd></div></dl>
- <p><b>Bring the ${bd.name}.</b> ${bd.why[0].toUpperCase()+bd.why.slice(1)}.</p>${warns(r)}
- <p class="go">Leave by ${hr(b.h-r.mins/60)}, about ${dur(r.mins)}${r.s.baja?' with border time':''}. ${verdict(b.q)}, ${Math.round(b.q)}/100.</p></button>`}
- if(h&&r?.n!==hn)html+=`<button class="homecard" data-n="${hn}">${sc(h.best?.q)}<span><b>Home break: ${cfg.home}</b><small>${h.best?`${verdict(h.best.q)}. Best at ${hr(h.best.h)}, ${range(h.best.face)}, ${wind(h.best)}`:'No daylight left today'}</small></span></button>`;
- if(h)html+=`<p class="mut"><b>Live near ${cfg.home}.</b> ${liveTxt(hn)}</p>`;
- if(rs.length>1)html+='<h2>Next best</h2>'+rs.slice(1,9).map(r=>item(r)).join('')+'<p class="mut">Order also counts drive time and recent rain.</p>';
+ html=`<article class="hero" data-n="${r.n}"><div class="eyebrow"><div><h1>${r.s.name}</h1><p class="when">${b.q<22?'Rest day. Least bad, ':''}${span2(b.h)}</p></div><div>${sc(b.q)}<div class="lab">${verdict(b.q)}</div></div></div>
+ <p>${why(b)}</p>
+ <div class="hbars" aria-hidden="true">${r.hours.map((h,i)=>`<div class="${h.h===b.h||h.h===b.h+1?'on':''}"><span><i style="height:${Math.max(4,h.score)}%"></i></span>${h.h===b.h||(h.h-b.h)%2===0?hr(h.h).slice(0,-1):'&nbsp;'}</div>`).join('')}</div>
+ <dl class="stats"><div><dt>Faces</dt><dd>${range(b.face)}<small>${Math.round(b.main.t)}s ${compass(b.main.dir)} ${arr(b.main.dir)}</small></dd></div><div><dt>Wind</dt><dd>${Math.round(b.sp)} mph ${arr(b.wd)}<small>${compass(b.wd)}, ${b.wind.t}</small></dd></div><div><dt>Tide</dt><dd>${b.tide==null?'–':b.tide.toFixed(1)+' ft'}<small>${b.rising==null?'':b.rising?'Rising':'Falling'}</small></dd></div></dl>
+ <div class="plan"><div><small>Leave by</small><b>${hr(b.h-r.mins/60)}</b><small>${dur(r.mins)}${r.s.baja?' with border':' drive'}</small></div><div><small>Bring</small><b>${bd.name}</b></div></div>
+ ${warns(r)}<button class="more">See the full day</button></article>`}
+ const favs=[cfg.home,...cfg.fav.filter(x=>x!==cfg.home)].map(x=>session(SPOTS.findIndex(s=>s.name===x),day,true)).filter(Boolean);
+ if(favs.length)html+=`<h2>Your spots</h2><div class="favs">${favs.map(f=>`<button class="fav" data-n="${f.n}"><span class="row">${sc(f.best?.q)}<span><b>${f.s.name}</b><small>${f.s.name===cfg.home?'Home break':f.s.area}</small></span></span>${strip(f)}<small>${f.best?`Best at ${hr(f.best.h)}, ${range(f.best.face)}`:'No daylight left today'}</small></button>`).join('')}</div>`;
+ html+=`<h2>Live near ${cfg.home}</h2>${livecard(hn)}`;
+ if(rs.length>1)html+=`<h2>Next best</h2><div class="group">${rs.slice(1,9).map(item).join('')}</div>${key}<p class="mut">Color strips show each daylight hour. Order also counts drive time and recent rain.</p>`;
  $('out').innerHTML=html}
-const item=r=>`<button class="item" data-n="${r.n}">${sc(r.best?.q)}<span><b>${cfg.fav.includes(r.s.name)?'<span class="star">★</span> ':''}${r.s.name}${r.best?' at '+hr(r.best.h):''}</b><small>${r.best?`${range(r.best.face)}, ${wind(r.best)}. `:''}${dur(r.mins)} drive</small></span></button>`;
+function livecard(n){const{wave:w,wind:v}=data[n].live;if(!w&&!v)return`<p class="live mut">${liveTxt(n)}</p>`;
+ const p=w?Math.round((w.ratio-1)*100):0;
+ return`<div class="live"><dl class="stats">${w?`<div><dt>${w.name} buoy</dt><dd>${w.ft.toFixed(1)} ft${w.s?` at ${Math.round(w.s)}s`:''}<small>${w.dir!=null?`${compass(w.dir)} ${arr(w.dir)} `:''}${clock(w.t)}</small></dd></div>`:''}${v?`<div><dt>${v.name} wind</dt><dd>${v.mph<1?'Calm':`${Math.round(v.mph)} mph`}<small>${compass(v.dir)} ${arr(v.dir)} ${clock(v.t)}</small></dd></div>`:''}</dl>
+ ${w?`<p class="mut">Forecast said ${w.mod.toFixed(1)} ft, so ${Math.abs(p)<5?'it is on track':`near-term swell is adjusted ${p>0?'up':'down'} ${Math.abs(p)}%`}.</p>`:''}</div>`}
+const item=r=>`<button class="item" data-n="${r.n}">${sc(r.best?.q)}<span><b>${r.s.name}<em>${r.best?hr(r.best.h):''}</em></b><small>${r.best?`${range(r.best.face)}, ${wind(r.best)}. `:''}${dur(r.mins)}</small>${strip(r)}</span></button>`;
 function list(){const q=$('search').value.trim().toLowerCase(),rows=SPOTS.map((s,n)=>session(n,day,true)).filter(r=>r&&(r.s.name+r.s.area).toLowerCase().includes(q));
  const fav=rows.filter(r=>cfg.fav.includes(r.s.name)),areas=[...new Set(rows.map(r=>r.s.area))];
- $('list').innerHTML=(fav.length?'<h2>Favorites</h2>'+fav.map(item).join(''):'')+areas.map(a=>`<h2>${a}</h2>`+rows.filter(r=>r.s.area===a).map(item).join('')).join('')||'<p class="empty">No spots match that search.</p>'}
+ $('list').innerHTML=(fav.length?'<h2>Favorites</h2><div class="group">'+fav.map(item).join('')+'</div>':'')+areas.map(a=>`<h2>${a}</h2><div class="group">`+rows.filter(r=>r.s.area===a).map(item).join('')+'</div>').join('')||'<p class="empty">No spots match that search.</p>'}
 function drawMap(){
  if(!map){map=L.map('leaflet').setView([32.86,-117.27],11);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:17,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);pins=L.layerGroup().addTo(map)}
  map.invalidateSize();pins.clearLayers();
@@ -71,25 +85,25 @@ function sheet(){
  const r=session(open,day,true),el=$('sheet');if(!r){el.close();return}
  const s=r.s,hs=r.hours,fav=cfg.fav.includes(s.name);if(!hs.some(h=>h.h===selH))selH=r.best?.h??hs.at(-1).h;
  const b=hs.find(h=>h.h===selH),mx=Math.max(4,...hs.map(h=>h.face));
- const plot=(t,note,v,m)=>`<div class="chart"><h3><span>${t}</span><span>${note}</span></h3><div class="plot">${hs.map(h=>`<button data-h="${h.h}" class="${h.h===selH?'sel':''}" aria-label="${hr(h.h)}, ${t}: ${v(h).toFixed(0)}"><i style="height:${Math.max(3,v(h)/m*100)}%"></i></button>`).join('')}</div>${axis}</div>`;
+ const plot=(t,note,v,m,c)=>`<div class="chart"><h3>${t}<small>${note}</small></h3><div class="plot">${hs.map(h=>`<button data-h="${h.h}" class="${h.h===selH?'sel':''}" aria-label="${hr(h.h)}, ${t}: ${v(h).toFixed(0)}"><i class="${c(h)}" style="height:${Math.max(3,v(h)/m*100)}%"></i></button>`).join('')}</div>${axis}</div>`;
  const axis=`<div class="ax" aria-hidden="true">${hs.map((h,i)=>`<span>${i%2?'':hr(h.h).slice(0,-1)}</span>`).join('')}</div>`;
  const td=hs.filter(h=>h.tide!=null),lo=Math.min(-1,...td.map(h=>h.tide)),hi=Math.max(6,...td.map(h=>h.tide)),y=t=>(hi-t)/(hi-lo)*100;
  const week=data[0].w.daily.time.filter(d=>d>=nowLA().date).map(d=>[d,session(open,d,true)]);
- el.innerHTML=`<div class="in"><div class="head"><h2 id="sheetname" tabindex="-1" autofocus>${s.name}</h2><button class="ico star" data-a="fav" aria-pressed="${fav}" aria-label="Favorite">${fav?'★':'☆'}</button><button class="ico" data-a="close" aria-label="Close">×</button></div>
- <p class="mut">${s.area}, ${s.type} break, about ${dur(r.mins)} away</p>
- <div class="read" aria-live="polite">${wd(day,{weekday:'long'})} ${hr(b.h)}: ${verdict(b.score)}, ${Math.round(b.score)}/100<small>${range(b.face)}. Swell ${b.main.h.toFixed(1)} ft at ${Math.round(b.main.t)}s ${compass(b.main.dir)}. Wind ${wind(b)}. Tide ${tide(b)}.</small></div>
- <p class="mut"><b>Live.</b> ${liveTxt(open)}</p>
- ${plot('Session score','out of 100',h=>h.score,100)}${plot('Face height',`day's peak ${range(mx===4?Math.max(...hs.map(h=>h.face)):mx)}`,h=>h.face,mx)}
- ${td.length===hs.length?`<div class="chart"><h3><span>Tide</span><span>shaded: best range, ${s.tide[0]} to ${s.tide[1]} ft</span></h3><div class="plot tide"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><rect x="0" width="100" y="${y(s.tide[1])}" height="${y(s.tide[0])-y(s.tide[1])}"/><path d="M${hs.map((h,i)=>`${(i+.5)/hs.length*100} ${y(h.tide)}`).join('L')}"/></svg>${hs.map(h=>`<button data-h="${h.h}" class="${h.h===selH?'sel':''}" aria-label="${hr(h.h)}, tide ${h.tide.toFixed(1)} ft"></button>`).join('')}</div>${axis}</div>`:'<p class="mut">Tide data is unavailable right now.</p>'}
- <p><b>Board:</b> ${board(s,b).name}</p>${warns(r)}
- <h2>Best session each day</h2>${week.map(([d,x])=>x?.best?`<button class="item" data-d="${d}">${sc(x.best.q)}<span><b>${wd(d,{weekday:'long'})} at ${hr(x.best.h)}</b><small>${range(x.best.face)}, ${wind(x.best)}</small></span></button>`:'').join('')}
+ el.innerHTML=`<div class="in"><div class="head"><h2 id="sheetname" tabindex="-1" autofocus>${s.name}</h2><button class="ico" data-a="fav" aria-pressed="${fav}" aria-label="Favorite"><svg viewBox="0 0 24 24"><path d="m12 3 2.700 5.800 6.300.8-4.600 4.400 1.200 6.300L12 17.200 6.400 20.300 7.600 14 3 9.600l6.300-.8Z"/></svg></button><button class="ico" data-a="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+ <p class="mut">${s.area}, ${s.type} break, ${dur(r.mins)} away</p>
+ <div class="read" aria-live="polite"><div class="row">${sc(b.score)}<span><b>${verdict(b.score)}</b><small>${wd(day,{weekday:'long'})} at ${hr(b.h)}, bring the ${board(s,b).name}</small></span></div>
+ <dl class="stats"><div><dt>Faces</dt><dd>${range(b.face)}</dd></div><div><dt>Swell</dt><dd>${b.main.h.toFixed(1)} ft<small>${Math.round(b.main.t)}s ${compass(b.main.dir)} ${arr(b.main.dir)}</small></dd></div><div><dt>Wind</dt><dd>${Math.round(b.sp)} mph<small>${compass(b.wd)} ${arr(b.wd)}</small></dd></div><div><dt>Tide</dt><dd>${b.tide==null?'–':b.tide.toFixed(1)+' ft'}<small>${b.rising==null?'':b.rising?'Rising':'Falling'}</small></dd></div></dl></div>
+ ${plot('Session score','Tap an hour',h=>h.score,100,h=>'r'+ri(h.score))}${plot('Face height',`Peak ${range(mx===4?Math.max(...hs.map(h=>h.face)):mx)}`,h=>h.face,mx,()=>'f')}
+ ${td.length===hs.length?`<div class="chart"><h3>Tide<small>Shaded: best here, ${s.tide[0]} to ${s.tide[1]} ft</small></h3><div class="plot tide"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><rect x="0" width="100" y="${y(s.tide[1])}" height="${y(s.tide[0])-y(s.tide[1])}"/><path d="M${hs.map((h,i)=>`${(i+.5)/hs.length*100} ${y(h.tide)}`).join('L')}"/></svg>${hs.map(h=>`<button data-h="${h.h}" class="${h.h===selH?'sel':''}" aria-label="${hr(h.h)}, tide ${h.tide.toFixed(1)} ft"></button>`).join('')}</div>${axis}</div>`:'<p class="mut">Tide data is unavailable right now.</p>'}
+ ${warns(r)}<h2>Live readings</h2>${livecard(open)}
+ <h2>Best session each day</h2><div class="group">${week.map(([d,x])=>x?.best?`<button class="item" data-d="${d}">${sc(x.best.q)}<span><b>${wd(d,{weekday:'long'})}<em>${hr(x.best.h)}</em></b><small>${range(x.best.face)}, ${wind(x.best)}</small>${strip(x)}</span></button>`:'').join('')}</div>${key}
  <details><summary>Hourly table</summary><table><tr><th>Time<th>Score<th>Faces<th>Wind<th>Tide</tr>${hs.map(h=>`<tr><td>${hr(h.h)}<td>${Math.round(h.score)}<td>${range(h.face)}<td>${wind(h)}<td>${tide(h)}</tr>`).join('')}</table></details>
- <a class="btn" target="_blank" rel="noopener" href="https://www.surfline.com/search/${encodeURIComponent(s.name.split(' / ')[0])}">Find a cam on Surfline</a><a class="btn" target="_blank" rel="noopener" href="https://maps.apple.com/?daddr=${s.lat},${s.lon}">Directions</a>
+ <div class="two"><a class="btn" target="_blank" rel="noopener" href="https://www.surfline.com/search/${encodeURIComponent(s.name.split(' / ')[0])}">Surfline cams</a><a class="btn" target="_blank" rel="noopener" href="https://maps.apple.com/?daddr=${s.lat},${s.lon}">Directions</a></div>
  ${cfg.home===s.name?'':'<button class="btn" data-a="home">Make this my home break</button>'}</div>`}
 async function get(u){const r=await fetch(u);if(!r.ok)throw Error(`${new URL(u).hostname} returned ${r.status}`);return r.json()}
 function use(raw){const{m,w,tides}=raw;data=SPOTS.map((s,n)=>{const off=w[n].hourly.time.indexOf(m[n].hourly.time[0]);if(off<0)throw Error('forecast times did not line up');
  const wh={...w[n].hourly};for(const k of ['wind_speed_10m','wind_direction_10m'])wh[k]=wh[k].slice(off);return{m:m[n],w:{...w[n],hourly:wh},off,tide:tides[s.tz]||{}}});at=raw.at;applyLive(raw);render()}
-const stamp=()=>'Forecast updated '+new Date(at).toLocaleString('en-US',{weekday:'short',hour:'numeric',minute:'2-digit'});
+const stamp=()=>'Updated '+new Date(at).toLocaleString('en-US',{weekday:'short',hour:'numeric',minute:'2-digit'});
 // Compare each buoy with what the wave model said for that hour and place, then scale the swell, fading over about a day.
 function applyLive({live,bm}){
  const hourIdx=(d,t)=>{const x=nowLA(new Date(t));return d.m.hourly.time.indexOf(`${x.date}T${String(Math.floor(x.h)).padStart(2,'0')}:00`)};
@@ -124,13 +138,21 @@ async function load(){if(busy)return;busy=true;$('status').textContent=data?'Ref
  }catch(e){if(data)$('status').textContent=stamp()+'. Could not refresh, showing the saved copy.';else $('out').innerHTML=`<p class="empty">Could not load the forecast. ${e.message}. Check your connection and reopen the app.</p>`}
  busy=false}
 $('fields').innerHTML=Object.entries(FIELDS).map(([k,[l]])=>`<label class="field">${l}<input type="number" step="any" data-k="${k}"></label>`).join('');
-$('boards').innerHTML=[...new Set(BOARDS.map(b=>b.name))].map(n=>`<p>${n} <span class="mut">best around ${BOARDS.filter(b=>b.name===n).map(b=>`${b.face[1]}-${b.face[2]}`).join(' and ')} ft faces</span></p>`).join('');
+$('boards').innerHTML=[...new Set(BOARDS.map(b=>b.name))].map(n=>`<div class="field">${n}<small>${BOARDS.filter(b=>b.name===n).map(b=>`${b.face[1]}-${b.face[2]}`).join(' and ')} ft</small></div>`).join('');
 const fill=()=>document.querySelectorAll('[data-k]').forEach(e=>e.value=cfg[e.dataset.k]);fill();
 const changed=()=>{save();render()};
 $('fields').onchange=e=>{const v=parseFloat(e.target.value);if(Number.isFinite(v)){cfg[e.target.dataset.k]=v;changed()}else fill()};
 $('tabs').onclick=e=>{const b=e.target.closest('button');if(b){tab=b.dataset.tab;render();scrollTo(0,0)}};
 $('time').onclick=e=>{const b=e.target.closest('button');if(b){cfg.time=b.dataset.t;changed()}};
-$('only').onclick=()=>{cfg.only=!cfg.only;changed()};$('challenge').onclick=()=>{cfg.challenge=!cfg.challenge;changed()};
+for(const k of ['only','challenge'])$(k).onchange=e=>{cfg[k]=e.target.checked;changed()};
+$('home').innerHTML=[...new Set(SPOTS.map(s=>s.area))].map(a=>`<optgroup label="${a}">${SPOTS.filter(s=>s.area===a).map(s=>`<option>${s.name}</option>`).join('')}</optgroup>`).join('');
+// A new home break also becomes the driving start point.
+function setHome(n){cfg.home=n;const s=SPOTS.find(s=>s.name===n);cfg.lat=s.lat;cfg.lon=s.lon;if(!cfg.fav.includes(n))cfg.fav.push(n);fill();changed()}
+$('home').onchange=e=>setHome(e.target.value);
+const APP='https://mpappas57.github.io/paddle-out/';
+$('share').onclick=async()=>{try{if(navigator.share)await navigator.share({title:'Paddle Out',text:'Where and when to surf today. Open in Safari, then Share > Add to Home Screen.',url:APP});else{await navigator.clipboard.writeText(APP);$('share').textContent='Link copied'}}catch(e){if(e.name!=='AbortError')$('share').textContent=APP}};
+const phone=/iPhone|iPad/.test(navigator.userAgent),installed=navigator.standalone||matchMedia('(display-mode: standalone)').matches;
+if(phone&&!installed&&!cfg.noInstall){$('install').hidden=false;$('install').innerHTML='<img src="icons/180.png?v=2" alt=""><p><b>Put this on your Home Screen</b><br>In Safari, tap Share, then Add to Home Screen.</p><button class="ico" aria-label="Dismiss"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>';$('install').querySelector('button').onclick=()=>{cfg.noInstall=true;save();$('install').hidden=true}}
 $('days').onclick=e=>{const b=e.target.closest('button');if(b){day=b.dataset.d;render()}};
 $('out').onclick=$('list').onclick=e=>{const b=e.target.closest('[data-n]');if(b)show(+b.dataset.n)};
 $('search').oninput=()=>data&&list();
@@ -139,7 +161,7 @@ $('sheet').onclick=e=>{if(e.target===$('sheet'))return $('sheet').close();const 
  if(b.dataset.h){const i=[...$('sheet').querySelectorAll('[data-h]')].indexOf(b),t=$('sheet').querySelector('details').open;selH=+b.dataset.h;sheet();$('sheet').querySelector('details').open=t;$('sheet').querySelectorAll('[data-h]')[i].focus({preventScroll:true})}else if(b.dataset.d){day=b.dataset.d;selH=null;render();$('sheet').scrollTop=0}
  else if(b.dataset.a==='close')$('sheet').close();
  else if(b.dataset.a==='fav'){cfg.fav=cfg.fav.includes(n)?cfg.fav.filter(x=>x!==n):[...cfg.fav,n];changed()}
- else if(b.dataset.a==='home'){cfg.home=n;if(!cfg.fav.includes(n))cfg.fav.push(n);changed()}};
+ else if(b.dataset.a==='home')setHome(n)};
 $('loc').onclick=()=>navigator.geolocation.getCurrentPosition(p=>{cfg.lat=+p.coords.latitude.toFixed(3);cfg.lon=+p.coords.longitude.toFixed(3);fill();changed()},()=>{$('status').textContent='Location is unavailable. Enter your latitude and longitude instead.'});
 const STALE=30*60e3; // refresh when the forecast is older than 30 minutes
 const freshen=()=>{if(!document.hidden&&Date.now()-at>STALE)load()};
