@@ -10,23 +10,24 @@ function session(n,date,free){
  if(!free&&mins>(we?cfg.we:cfg.wd))return null;
  const k=d.w.daily.time.indexOf(date);if(k<0)return null;
  const toH=x=>+x.slice(11,13)+x.slice(14,16)/60,rise=toH(d.w.daily.sunrise[k]),set=toH(d.w.daily.sunset[k]),hours=[];
- d.m.hourly.time.forEach((t,i)=>{if(t.slice(0,10)!==date)return;const h=+t.slice(11,13);if(h<rise-.6||h+.5>set)return;const e=evalHour(s,d,i);if(e)hours.push({...e,h})});
+ d.m.hourly.time.forEach((t,i)=>{if(t.slice(0,10)!==date)return;const h=+t.slice(11,13);if(h<5||h>=set)return;const e=evalHour(s,d,i);if(e)hours.push({...e,h,dark:h<rise-.75})});
  let best=null;
  for(let j=0;j+1<hours.length;j++){const a=hours[j],b=hours[j+1];
-  if(b.h!==a.h+1||(date===now.date&&a.h<now.h+(free?-1:mins/60)))continue;
+  if(b.h!==a.h+1||a.dark||b.h+.5>set||(date===now.date&&a.h<now.h+(free?-1:mins/60)))continue;
   if(!free&&(a.h-mins/60<cfg.leave||!inTime(a.h)))continue;
   const q=(a.score+b.score)/2;if(!best||q>best.q)best={...a,q}}
- if(!best)return free&&hours.length?{s,n,hours,mins,rain:0,best:null}:null;
+ if(!best)return free&&hours.length?{s,n,hours,mins,rise,set,rain:0,best:null}:null;
  const rain=d.w.hourly.precipitation.slice(Math.max(0,d.off+best.i-72),d.off+best.i).reduce((a,b)=>a+(b||0),0);
- return{s,n,best,hours,mins,rain,rank:Math.max(0,best.q-mins*(we?.05:.2)-(rain>=.2?(s.runoff?15:8):0))}}
+ return{s,n,best,hours,mins,rise,set,rain,rank:Math.max(0,best.q-mins*(we?.05:.2)-(rain>=.2?(s.runoff?15:8):0))}}
 const rank=date=>SPOTS.map((s,n)=>cfg.only&&!cfg.fav.includes(s.name)?null:session(n,date)).filter(Boolean).sort((a,b)=>b.rank-a.rank);
 const verdict=q=>['Skip it','Marginal','Worth a surf','Good','Excellent'][ri(q)];
 const ri=x=>{const q=Math.round(x);return q>=75?4:q>=58?3:q>=40?2:q>=22?1:0};
 const sc=q=>`<span class="sc r${ri(q||0)}">${q==null?'–':Math.round(q)}</span>`;
 // Swell and wind directions are where they come from, so the arrow points the other way.
 const arr=d=>`<svg class="arr" viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate(${Math.round(d+180)}deg)"><path d="M12 21V4M5 11l7-7 7 7"/></svg>`;
-const strip=r=>`<span class="strip" aria-hidden="true">${r.hours.map(h=>`<i class="r${ri(h.score)}"></i>`).join('')}</span>`;
+const strip=r=>`<span class="strip" aria-hidden="true">${r.hours.map(h=>`<i class="r${ri(h.score)}${h.dark?' dk':''}"></i>`).join('')}</span>`;
 const key='<p class="key">'+['Skip it','Marginal','Worth a surf','Good','Excellent'].map((t,i)=>`<span><i class="r${i}"></i>${t}</span>`).join('')+'</p>';
+const sun=h=>{const m=Math.round(h*60),H=Math.floor(m/60);return`${H%12||12}:${String(m%60).padStart(2,'0')}${H<12?'am':'pm'}`};
 const cap=x=>x[0].toUpperCase()+x.slice(1);
 const span2=h=>`${hr(h).slice(0,h<12&&h+2>=12?undefined:-2)} to ${hr(h+2)}`;
 const range=f=>{const a=Math.max(1,Math.round(f*.85)),b=Math.max(a+1,Math.round(f*1.15));return f<.8?'under 1 ft':`${a}-${b} ft`};
@@ -59,7 +60,7 @@ function today(rs){
  else{const b=r.best,bd=board(r.s,b);
  html=`<article class="hero" data-n="${r.n}"><div class="eyebrow"><div><h1>${r.s.name}</h1><p class="when">${b.q<22?'Rest day. Least bad, ':''}${span2(b.h)}</p></div><div>${sc(b.q)}<div class="lab">${verdict(b.q)}</div></div></div>
  <p>${why(b)}</p>
- <div class="hbars" aria-hidden="true">${r.hours.map((h,i)=>`<div class="${h.h===b.h||h.h===b.h+1?'on':''}"><span><i style="height:${Math.max(4,h.score)}%"></i></span>${h.h===b.h||(h.h-b.h)%2===0?hr(h.h).slice(0,-1):'&nbsp;'}</div>`).join('')}</div>
+ <div class="hbars" aria-hidden="true">${r.hours.map((h,i)=>`<div class="${h.h===b.h||h.h===b.h+1?'on':h.dark?'dk':''}"><span><i style="height:${Math.max(4,h.score)}%"></i></span>${h.h===b.h||(h.h-b.h)%2===0?hr(h.h).slice(0,-1):'&nbsp;'}</div>`).join('')}</div>
  <dl class="stats"><div><dt>Faces</dt><dd>${range(b.face)}<small>${Math.round(b.main.t)}s ${compass(b.main.dir)} ${arr(b.main.dir)}</small></dd></div><div><dt>Wind</dt><dd>${Math.round(b.sp)} mph ${arr(b.wd)}<small>${compass(b.wd)}, ${b.wind.t}</small></dd></div><div><dt>Tide</dt><dd>${b.tide==null?'–':b.tide.toFixed(1)+' ft'}<small>${b.rising==null?'':b.rising?'Rising':'Falling'}</small></dd></div></dl>
  <div class="plan"><div><small>Leave by</small><b>${hr(b.h-r.mins/60)}</b><small>${dur(r.mins)}${r.s.baja?' with border':' drive'}</small></div><div><small>Bring</small><b>${bd.name}</b></div></div>
  ${warns(r)}<button class="more">See the full day</button></article>`}
@@ -67,7 +68,7 @@ function today(rs){
  if(favs.length)html+=`<h2>Your spots</h2><div class="favs">${favs.map(f=>`<button class="fav" data-n="${f.n}"><span class="row">${sc(f.best?.q)}<span><b>${f.s.name}</b><small>${f.s.name===cfg.home?'Home break':f.s.area}</small></span></span>${strip(f)}<small>${f.best?`Best at ${hr(f.best.h)}, ${range(f.best.face)}`:'No daylight left today'}</small></button>`).join('')}</div>`;
  html+='<button class="btn" data-rate="">Rate a session you surfed</button>';
  html+=`<h2>Live near ${cfg.home}</h2>${livecard(hn)}`;
- if(rs.length>1)html+=`<h2>Next best</h2><div class="group">${rs.slice(1,9).map(item).join('')}</div>${key}<p class="mut">Color strips show each daylight hour. Order also counts drive time and recent rain.</p>`;
+ if(rs.length>1)html+=`<h2>Next best</h2><div class="group">${rs.slice(1,9).map(item).join('')}</div>${key}<p class="mut">Color strips run from 5am to sunset, with dark hours faded. Order also counts drive time and recent rain.</p>`;
  $('out').innerHTML=html}
 function livecard(n){const{wave:w,wind:v}=data[n].live;if(!w&&!v)return`<p class="live mut">${liveTxt(n)}</p>`;
  const p=w?Math.round((w.ratio-1)*100):0;
@@ -86,13 +87,13 @@ function sheet(){
  const r=session(open,day,true),el=$('sheet');if(!r){el.close();return}
  const s=r.s,hs=r.hours,fav=cfg.fav.includes(s.name);if(!hs.some(h=>h.h===selH))selH=r.best?.h??hs.at(-1).h;
  const b=hs.find(h=>h.h===selH),mx=Math.max(4,...hs.map(h=>h.face));
- const plot=(t,note,v,m,c)=>`<div class="chart"><h3>${t}<small>${note}</small></h3><div class="plot">${hs.map(h=>`<button data-h="${h.h}" class="${h.h===selH?'sel':''}" aria-label="${hr(h.h)}, ${t}: ${v(h).toFixed(0)}"><i class="${c(h)}" style="height:${Math.max(3,v(h)/m*100)}%"></i></button>`).join('')}</div>${axis}</div>`;
+ const plot=(t,note,v,m,c)=>`<div class="chart"><h3>${t}<small>${note}</small></h3><div class="plot">${hs.map(h=>`<button data-h="${h.h}" class="${h.h===selH?'sel':h.dark?'dk':''}" aria-label="${hr(h.h)}${h.dark?', dark':''}, ${t}: ${v(h).toFixed(0)}"><i class="${c(h)}" style="height:${Math.max(3,v(h)/m*100)}%"></i></button>`).join('')}</div>${axis}</div>`;
  const axis=`<div class="ax" aria-hidden="true">${hs.map((h,i)=>`<span>${i%2?'':hr(h.h).slice(0,-1)}</span>`).join('')}</div>`;
  const td=hs.filter(h=>h.tide!=null),lo=Math.min(-1,...td.map(h=>h.tide)),hi=Math.max(6,...td.map(h=>h.tide)),y=t=>(hi-t)/(hi-lo)*100;
  const week=data[0].w.daily.time.filter(d=>d>=nowLA().date).map(d=>[d,session(open,d,true)]);
  el.innerHTML=`<div class="in"><div class="head"><h2 id="sheetname" tabindex="-1" autofocus>${s.name}</h2><button class="ico" data-a="fav" aria-pressed="${fav}" aria-label="Favorite"><svg viewBox="0 0 24 24"><path d="m12 3 2.700 5.800 6.300.8-4.600 4.400 1.200 6.300L12 17.200 6.400 20.300 7.600 14 3 9.600l6.300-.8Z"/></svg></button><button class="ico" data-a="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
- <p class="mut">${s.area}, ${s.type} break, ${dur(r.mins)} away</p>
- <div class="read" aria-live="polite"><div class="row">${sc(b.score)}<span><b>${verdict(b.score)}</b><small>${wd(day,{weekday:'long'})} at ${hr(b.h)}, bring the ${board(s,b).name}</small></span></div>
+ <p class="mut">${s.area}, ${s.type} break, ${dur(r.mins)} away. Sunrise ${sun(r.rise)}, sunset ${sun(r.set)}.</p>
+ <div class="read" aria-live="polite"><div class="row">${sc(b.score)}<span><b>${verdict(b.score)}</b><small>${wd(day,{weekday:'long'})} at ${hr(b.h)}${b.dark?' (still dark)':''}, bring the ${board(s,b).name}</small></span></div>
  <dl class="stats"><div><dt>Faces</dt><dd>${range(b.face)}</dd></div><div><dt>Swell</dt><dd>${b.main.h.toFixed(1)} ft<small>${Math.round(b.main.t)}s ${compass(b.main.dir)} ${arr(b.main.dir)}</small></dd></div><div><dt>Wind</dt><dd>${Math.round(b.sp)} mph<small>${compass(b.wd)} ${arr(b.wd)}</small></dd></div><div><dt>Tide</dt><dd>${b.tide==null?'–':b.tide.toFixed(1)+' ft'}<small>${b.rising==null?'':b.rising?'Rising':'Falling'}</small></dd></div></dl></div>
  ${plot('Session score','Tap an hour',h=>h.score,100,h=>'r'+ri(h.score))}${plot('Face height',`Peak ${range(mx===4?Math.max(...hs.map(h=>h.face)):mx)}`,h=>h.face,mx,()=>'f')}
  ${td.length===hs.length?`<div class="chart"><h3>Tide<small>Shaded: best here, ${s.tide[0]} to ${s.tide[1]} ft</small></h3><div class="plot tide"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><rect x="0" width="100" y="${y(s.tide[1])}" height="${y(s.tide[0])-y(s.tide[1])}"/><path d="M${hs.map((h,i)=>`${(i+.5)/hs.length*100} ${y(h.tide)}`).join('L')}"/></svg>${hs.map(h=>`<button data-h="${h.h}" class="${h.h===selH?'sel':''}" aria-label="${hr(h.h)}, tide ${h.tide.toFixed(1)} ft"></button>`).join('')}</div>${axis}</div>`:'<p class="mut">Tide data is unavailable right now.</p>'}
@@ -160,7 +161,7 @@ const rateDays=()=>[0,1,2].map(i=>nowLA(new Date(Date.now()-i*864e5)).date);
 function rateHours(){const now=nowLA(),r=session(SPOTS.findIndex(s=>s.name===R.spot),R.date,true);return(r?.hours||[]).filter(h=>R.date<now.date||h.h<=now.h)}
 function openRate(name){if(!data)return;const ds=rateDays();R={spot:name||cfg.home,date:ds[0],h:null,q:null,z:null};if(!rateHours().length)R.date=ds[1];drawRate();$('rate').showModal()}
 function drawRate(){
- const hs=rateHours();if(hs.length&&!hs.some(h=>h.h===R.h))R.h=hs[0].h;const e=hs.find(h=>h.h===R.h),ds=rateDays();
+ const hs=rateHours();if(hs.length&&!hs.some(h=>h.h===R.h))R.h=(hs.find(h=>!h.dark)||hs[0]).h;const e=hs.find(h=>h.h===R.h),ds=rateDays();
  const seg=(k,label,opts)=>`<h3 id="r-${k}">${label}</h3><div class="seg" role="group" aria-labelledby="r-${k}">${opts.map(([v,t])=>`<button data-k="${k}" data-v="${v}" aria-pressed="${String(R[k])===String(v)}">${t}</button>`).join('')}</div>`;
  $('rate').innerHTML=`<div class="in"><div class="head"><h2 id="ratename" tabindex="-1" autofocus>Rate a session</h2><button class="ico" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
  <div class="group" style="margin:14px 0"><label class="field">Spot<select id="rspot">${SPOTS.map(s=>`<option${s.name===R.spot?' selected':''}>${s.name}</option>`).join('')}</select></label>
