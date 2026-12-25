@@ -52,7 +52,7 @@ const BUOYS={'46225':['Torrey Pines',32.933,-117.391],'46258':['Mission Bay',32.
 const WINDS={LJAC1:['Scripps Pier',32.867,-117.257],ICAC1:['Santa Monica Pier',34.008,-118.5]};
 const BUOY_FOR={'San Diego':'46258','North County':'46225','Orange County':'46277','Los Angeles':'46221','Central CA':'46215','Baja':'46232','La Jolla Shores':'46225','Scripps Pier':'46225',"Black's":'46225','Oceanside Harbor':'46224','Newport 56th St':'46253','Huntington Pier':'46253','Jalama':'46218'};
 const $=id=>document.getElementById(id), D=Math.PI/180;
-let cfg={time:'any',challenge:false,fav:['Pacific Beach'],home:'Pacific Beach',only:false}; for(const k in FIELDS)cfg[k]=FIELDS[k][1];
+let cfg={time:'any',challenge:false,fav:['Pacific Beach'],home:'Pacific Beach',only:false,log:[]}; for(const k in FIELDS)cfg[k]=FIELDS[k][1];
 try{Object.assign(cfg,JSON.parse(localStorage.surf||'{}'))}catch{}
 const save=()=>{try{localStorage.surf=JSON.stringify(cfg)}catch{}};
 const adiff=(a,b)=>Math.abs((a-b+540)%360-180);
@@ -71,20 +71,27 @@ function windFit(s,sp,dir){const off=180-adiff(dir,s.face); // 0 = straight offs
  if(off<=60)return{f:sp<=14?1:lerp(sp,14,28,1,.35),t:'offshore'};
  if(off<=110)return{f:lerp(sp,4,16,.95,.25),t:'cross-shore'};
  return{f:lerp(sp,4,14,.9,.12),t:'onshore'}}
-function evalHour(s,d,i){
+// Learned corrections from session ratings. Each rating stores the correction in effect at the time plus its nudge;
+// averaging those with one neutral vote keeps a single rating from swinging a spot too far.
+const STEP={q:.25,z:.2};
+function tuneOf(name){const l=cfg.log.filter(x=>x.spot===name),avg=k=>Math.max(-.5,Math.min(.5,l.reduce((a,x)=>a+x[k],0)/(l.length+1)));
+ const q=avg('q'),z=avg('z');return{n:l.length,q,z,score:Math.exp(q),size:Math.exp(z)}}
+function evalHour(s,d,i){const T=tuneOf(s.name);
  const m=d.m.hourly,w=d.w.hourly,parts=[];
  for(const p of ['swell_wave','secondary_swell_wave','wind_wave']){
   const h=m[p+'_height']?.[i],t=m[p+'_peak_period']?.[i]??m[p+'_period']?.[i],dir=m[p+'_direction']?.[i];
-  if(h>0&&t>0&&dir!=null)parts.push({h:h*(d.k?.[i]??1),t,dir,f:breaker(h*(d.k?.[i]??1),t)*windowFit(dir,s.swell)*s.gain})}
+  if(h>0&&t>0&&dir!=null)parts.push({h:h*(d.k?.[i]??1),t,dir,f:breaker(h*(d.k?.[i]??1),t)*windowFit(dir,s.swell)*s.gain*T.size})}
  const sp=w.wind_speed_10m[i],wd=w.wind_direction_10m[i],tide=d.tide[m.time[i]],next=d.tide[m.time[i+1]];
  if(!parts.length||sp==null||wd==null)return null;
  const face=Math.hypot(...parts.map(p=>p.f)),main=parts.reduce((a,b)=>b.f>a.f?b:a);
  const period=parts.reduce((a,p)=>a+p.t*p.f**2,0)/(face**2||1);
  const want=cfg.challenge?[3,5.5,9,13]:[1.2,3,6.5,9];
- const size=Math.min(trap(face,s.size),trap(face,want)),wind=windFit(s,sp,wd);
+ // Size ratings fix how big the waves are, not how much swell the spot handles, so its limits scale along.
+ const size=Math.min(trap(face/T.size,s.size),trap(face,want)),wind=windFit(s,sp,wd);
  const miss=tide==null?0:Math.max(s.tide[0]-tide,tide-s.tide[1],0),tf=tide==null?.75:lerp(miss,0,3,1,.25);
  const per=lerp(period,6,13,.45,1);
- let score=100*size**.8*wind.f**.8*tf**(s.type==='beach'?.5:.9)*per**.5*s.q;
+ let score=100*size**.8*wind.f**.8*tf**(s.type==='beach'?.5:.9)*per**.5*s.q*T.score;
  if(s.heavy&&face>s.heavy&&!cfg.challenge)score*=.6;
+ score=Math.min(100,score);
  return{i,score,face,main,period,sp,wd,wind,tide,rising:next!=null&&tide!=null?next>tide:null,miss}}
 function board(s,b){return BOARDS.map(x=>({x,v:trap(b.face,x.face)+(b.wind.f>.8?(x.clean||0):0)-(x.types&&!x.types.includes(s.type)?.3:0)})).sort((a,b)=>b.v-a.v)[0].x}
