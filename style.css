@@ -66,3 +66,4 @@ table{border-collapse:collapse;width:100%;font-size:.84rem;font-variant-numeric:
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}.chips button{min-height:44px;padding:0 15px;border-radius:22px;background:var(--card);border:1px solid var(--line)}.chips [aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:var(--on)}
 #boards form{margin-top:10px;padding-bottom:12px}.field input:not([type]){flex:1;min-width:0;max-width:62%;border:0;background:var(--soft);border-radius:9px;min-height:44px;padding:0 10px}
 #out>h2:first-child{margin-top:4px}
+.dot{display:block;width:14px;height:14px;margin:5px;border-radius:50%;box-shadow:0 0 0 2px #fff}.chips.scroll{flex-wrap:nowrap;overflow-x:auto;margin:10px -16px 0;padding:2px 16px;scrollbar-width:none}.chips.scroll button{flex:none;white-space:nowrap}

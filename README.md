@@ -1,6 +1,6 @@
 # Paddle Out
 
-Picks where and when to surf from Morro Bay to Ensenada, and which board to bring. Static web app, no build step.
+Picks where and when to surf from Morro Bay to Ensenada, most densely from San Clemente to the border, and which board to bring. Static web app, no build step.
 
 - `engine.js`: spots, boards and scoring. Tune picks here.
 - `app.js`: interface and data loading. Live buoys and wind are read directly from CDIP (Scripps) and NOAA in the browser.
