@@ -63,7 +63,7 @@ function render(){
  document.querySelectorAll('#time button').forEach(b=>press(b,b.dataset.t===cfg.time));document.querySelectorAll('.scope button').forEach(b=>press(b,(b.dataset.s==='mine')===mine()));$('challenge').checked=cfg.challenge;$('level').value=cfg.level;$('baja').checked=cfg.baja;$('f-border').hidden=!cfg.baja;$('home').value=cfg.home;
  document.querySelectorAll('#tabs button').forEach(b=>b.dataset.tab===tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
  for(const t of ['today','map','spots','settings'])$(t).hidden=t!==tab;
- if(tab==='today')today(all[day]);if(tab==='map'){drawMap();drawNear();autoLocate()}if(tab==='spots')list();if(tab==='settings')logList();
+ if(tab==='today')today(all[day]);if(tab==='map'){drawMap();autoLocate()}if(tab==='spots')list();if(tab==='settings')logList();
  if(open!=null)sheet()}
 function today(rs){
  const hn=SPOTS.findIndex(s=>s.name===cfg.home),r=rs[0];let html='';
@@ -95,7 +95,7 @@ function livecard(n){const{wave:w,wind:v}=data[n].live;if(!w&&!v)return`<p class
  return`<div class="live"><dl class="stats">${w?`<div><dt>${w.name} buoy</dt><dd>${w.ft.toFixed(1)} ft${w.s?` at ${Math.round(w.s)}s`:''}<small>${w.dir!=null?`${compass(w.dir)} ${arr(w.dir)} `:''}${clock(w.t)}</small></dd></div>`:''}${v?`<div><dt>${v.name} wind</dt><dd>${v.mph<1?'Calm':`${Math.round(v.mph)} mph`}<small>${compass(v.dir)} ${arr(v.dir)} ${clock(v.t)}</small></dd></div>`:''}</dl>
  ${w?`<p class="mut">Forecast said ${w.mod.toFixed(1)} ft, so ${Math.abs(p)<5?'it is on track':`near-term swell is adjusted ${p>0?'up':'down'} ${Math.abs(p)}%`}.</p>`:''}</div>`}
 const STAR='<svg viewBox="0 0 24 24"><path d="m12 3 2.7 5.800 6.300.8-4.600 4.400 1.200 6.300L12 17.200 6.400 20.300 7.600 14 3 9.600l6.300-.8Z"/></svg>';
-const item=r=>{const f=cfg.fav.includes(r.s.name),home=r.s.name===cfg.home;return`<div class="item"><button class="go" data-n="${r.n}">${sc(r.best?.q)}<span><b>${r.s.name}<em>${r.best?hr(r.best.h):''}</em></b><small>${r.best?`${range(r.best.face)}, ${wind(r.best)}<br>`:cfg.time==='any'?'No daylight left. ':'Nothing at that time. '}${f&&r.best?`${here(r)}, `:''}${dur(r.mins)}${home?', home':''}</small>${strip(r)}</span></button><button class="st" data-star="${r.s.name}" aria-pressed="${f}" aria-label="${f?'Remove':'Add'} ${r.s.name} ${f?'from':'to'} my spots">${STAR}</button></div>`};
+const item=r=>{const f=cfg.fav.includes(r.s.name),home=r.s.name===cfg.home;return`<div class="item"><button class="go" data-n="${r.n}">${sc(r.best?.q)}<span><b>${r.s.name}<em>${r.best?hr(r.best.h):''}</em></b><small>${r.best?`${range(r.best.face)}, ${wind(r.best)}<br>`:cfg.time==='any'?'No daylight left. ':'Nothing at that time. '}${f&&r.best?`${here(r)}, `:''}${r.mi!=null?`${r.mi<10?r.mi.toFixed(1):Math.round(r.mi)} mi from you`:dur(r.mins)}${home?', home':''}</small>${strip(r)}</span></button><button class="st" data-star="${r.s.name}" aria-pressed="${f}" aria-label="${f?'Remove':'Add'} ${r.s.name} ${f?'from':'to'} my spots">${STAR}</button></div>`};
 const norm=x=>x.toLowerCase().replace(/[^a-z0-9]/g,'');
 const esc=x=>String(x).replace(/[&<>"']/g,m=>`&#${m.charCodeAt(0)};`);
 // Every typed word must start a word in the spot's name, area or nicknames. Three letters or more can also match run together, like "tstreet".
@@ -110,27 +110,32 @@ function list(){const q=norm($('search').value)?$('search').value:'',all=[...new
 $('areas').onclick=e=>{const b=e.target.closest('button');if(b){const x=$('areas').scrollLeft;area=b.dataset.area;list();$('areas').scrollLeft=x;$('areas').querySelector('[aria-pressed=true]').focus({preventScroll:true})}};
 const homeAt=()=>{const s=SPOTS.find(s=>s.name===cfg.home);return[s.lat,s.lon]};
 function drawMap(){
- if(!map){map=L.map('leaflet').setView(homeAt(),12);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:17,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);pins=L.layerGroup().addTo(map);map.on('zoomend',()=>{if(tab==='map')drawMap()})}
+ if(!map){map=L.map('leaflet').setView(homeAt(),12);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:17,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);pins=L.layerGroup().addTo(map);map.on('zoomend',()=>{if(tab==='map')drawMap()});map.on('moveend',()=>{if(tab==='map')drawView()})}
  map.invalidateSize();pins.clearLayers();
  // Favorites and higher scores get a full pin; anything they would cover becomes a dot until you zoom in.
  const taken=[],close=me&&nearest()[0][0]<60?nearest().map(x=>x[1]):[],rs=SPOTS.map((s,n)=>mine()&&!cfg.fav.includes(s.name)&&!close.includes(n)?null:session(n,day,true)).filter(Boolean).sort((a,b)=>cfg.fav.includes(b.s.name)-cfg.fav.includes(a.s.name)||(b.best?.q??-1)-(a.best?.q??-1));
- for(const r of rs){const p=map.latLngToLayerPoint([r.s.lat,r.s.lon]),full=!taken.some(t=>Math.abs(t.x-p.x)<38&&Math.abs(t.y-p.y)<38);if(full)taken.push(p);
-  L.marker([r.s.lat,r.s.lon],{title:r.s.name,alt:r.s.name,zIndexOffset:full?1000:0,icon:L.divIcon({className:'pin',iconSize:full?[36,36]:[24,24],html:full?sc(r.best?.q):`<span class="dot r${ri(r.best?.q||0)}"></span>`})}).on('click',()=>show(r.n)).addTo(pins)}}
+ pinned=rs;for(const r of rs){const p=map.latLngToLayerPoint([r.s.lat,r.s.lon]),full=!taken.some(t=>Math.abs(t.x-p.x)<38&&Math.abs(t.y-p.y)<38);if(full)taken.push(p);
+  L.marker([r.s.lat,r.s.lon],{title:r.s.name,alt:r.s.name,zIndexOffset:full?1000:0,icon:L.divIcon({className:'pin',iconSize:full?[36,36]:[24,24],html:full?sc(r.best?.q):`<span class="dot r${ri(r.best?.q||0)}"></span>`})}).on('click',()=>show(r.n)).addTo(pins)}
+ drawView()}
 // Your position is only kept while the app is open. It never changes the driving start point in Settings.
 let me=null,meDot=null,autoTried=false;
-function locate(tapped){const msg=t=>{$('near').innerHTML=`<p class="mut">${t}</p>`};
+function locate(tapped){const msg=t=>{$('nearmsg').textContent=t};if(tapped)msg('');
  if(!navigator.geolocation){if(tapped)msg('This browser cannot share your location.');return}
  if(tapped)$('here').classList.add('busy');
  navigator.geolocation.getCurrentPosition(g=>{$('here').classList.remove('busy');const{latitude:lat,longitude:lon,accuracy:acc}=g.coords;me={lat,lon};
   meDot?.remove();meDot=L.layerGroup([L.circle([lat,lon],{radius:Math.min(acc||0,3000),weight:0,fillColor:'#2358c9',fillOpacity:.15,interactive:false}),L.circleMarker([lat,lon],{radius:8,color:'#fff',weight:3,fillColor:'#2358c9',fillOpacity:1,interactive:false})]).addTo(map);
-  const close=nearest();document.querySelector('.mapbox').classList.add('located');map.invalidateSize();drawMap();
-  if(close[0][0]<60)map.fitBounds(L.latLngBounds([[lat,lon],...close.map(x=>[SPOTS[x[1]].lat,SPOTS[x[1]].lon])]),{padding:[45,45],maxZoom:14});
-  drawNear()},e=>{$('here').classList.remove('busy');if(tapped)msg(e.code===1?'Location is turned off for this app. On iPhone, allow it in Settings > Privacy & Security > Location Services > Safari Websites.':'Could not find your location. Try again with a clearer view of the sky.')},{enableHighAccuracy:true,timeout:10e3,maximumAge:60e3})}
+  const close=nearest();drawMap();
+  if(close[0][0]<60)map.fitBounds(L.latLngBounds([[lat,lon],...close.map(x=>[SPOTS[x[1]].lat,SPOTS[x[1]].lon])]),{padding:[45,45],maxZoom:14});},e=>{$('here').classList.remove('busy');if(tapped)msg(e.code===1?'Location is turned off for this app. On iPhone, allow it in Settings > Privacy & Security > Location Services > Safari Websites.':'Could not find your location. Try again with a clearer view of the sky.')},{enableHighAccuracy:true,timeout:10e3,maximumAge:60e3})}
 const nearest=()=>SPOTS.map((s,n)=>[Math.hypot((s.lat-me.lat)*69,(s.lon-me.lon)*69.17*Math.cos(me.lat*D)),n]).filter(x=>!SPOTS[x[1]].skip).sort((a,b)=>a[0]-b[0]).slice(0,4);
-function drawNear(){if(!me)return;const x=nearest();
- $('near').innerHTML=`<h2>Closest to you</h2>${x[0][0]>=60?`<p class="mut">You are ${Math.round(x[0][0])} miles from the nearest spot in the app.</p>`:`<div class="group">${x.map(([mi,n])=>{const r=session(n,day,true);return r?`<div class="item"><button class="go" data-n="${n}">${sc(r.best?.q)}<span><b>${r.s.name}<em>${mi<10?mi.toFixed(1):Math.round(mi)} mi</em></b><small>${r.best?`Best at ${hr(r.best.h)}, ${range(r.best.face)}, ${wind(r.best)}`:'No daylight left'}</small></span></button></div>`:''}).join('')}</div>`}`}
+const miles=s=>Math.hypot((s.lat-me.lat)*69,(s.lon-me.lon)*69.17*Math.cos(me.lat*D));
+// Everything pinned inside the current map view, nearest first once the location is known, otherwise best first.
+let pinned=[];
+function drawView(){if(!map)return;const box=map.getBounds(),x=pinned.filter(r=>box.contains([r.s.lat,r.s.lon])).map(r=>({...r,mi:me?miles(r.s):null}));
+ x.sort((a,b)=>me?a.mi-b.mi:(b.best?.q??-1)-(a.best?.q??-1));const far=me&&nearest()[0][0]>=60;
+ $('viewcount').textContent=x.length?`${x.length} ${x.length===1?'spot':'spots'} in view`:'No spots in view';
+ $('near').innerHTML=(far?`<p class="mut">You are ${Math.round(nearest()[0][0])} miles from the nearest spot in the app.</p>`:'')+(x.length?`<p class="mut">${me?'Closest first':'Best first'}. Move or zoom the map to change this list.</p><div class="group">${x.map(r=>item(r)).join('')}</div>`:`<p class="mut">${mine()?'Switch to All spots, or move':'Move'} or zoom out to find some.</p>`)}
 $('here').onclick=()=>locate(true);
-$('near').onclick=e=>{const b=e.target.closest('[data-n]');if(b)show(+b.dataset.n)};
+$('near').onclick=e=>{const st=e.target.closest('[data-star]');if(st)return toggleFav(st.dataset.star);const b=e.target.closest('[data-n]');if(b)show(+b.dataset.n)};
 // Locate on opening the map only if permission was already given, so nobody gets a surprise prompt.
 function autoLocate(){if(autoTried)return;autoTried=true;navigator.permissions?.query({name:'geolocation'}).then(p=>{if(p.state==='granted')locate(false)}).catch(()=>{})}
 let dayBefore=null;

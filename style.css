@@ -70,4 +70,4 @@ table{border-collapse:collapse;width:100%;font-size:.84rem;font-variant-numeric:
 #setup form{margin-bottom:10px;padding-bottom:12px}
 #find{flex:none;width:44px;height:44px;margin:-6px -8px -6px 0;display:grid;place-items:center;color:var(--blue)}#find svg{width:23px;height:23px}#status{max-width:46%}.find{margin:8px 0 10px}
 .mapbox{position:relative}#here{position:absolute;top:12px;right:12px;z-index:500;width:48px;height:48px;border-radius:50%;display:grid;place-items:center;background:var(--card);color:var(--blue);box-shadow:0 1px 6px #0e1a3555}#here svg{width:23px;height:23px;margin:2px 2px 0 0}#here.busy svg{animation:pulse .8s infinite alternate}@keyframes pulse{to{opacity:.25}}
-.located #leaflet{height:40dvh;min-height:260px}
+#map #leaflet{height:42dvh;min-height:270px}#viewcount{margin-top:14px}#nearmsg:empty{display:none}
