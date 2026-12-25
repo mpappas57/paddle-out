@@ -39,7 +39,7 @@ svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-lin
 .empty{background:var(--card);border-radius:18px;padding:20px}.skel{height:80px;border-radius:18px;background:var(--soft);margin-bottom:12px}.skel.big{height:380px;border-radius:24px}
 #leaflet{height:calc(100dvh - 345px - env(safe-area-inset-bottom));min-height:320px;border-radius:20px;z-index:0;isolation:isolate}.leaflet-tile-pane{filter:saturate(.45) brightness(1.04)}@media(prefers-color-scheme:dark){.leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) saturate(.4) brightness(.85)}}
 .pin{border:0;background:none}.pin .sc{min-width:36px;width:36px;height:36px;font-size:.95rem;border-radius:12px;box-shadow:0 0 0 2px #fff,0 2px 6px #0e1a3555}
-#search{width:100%;min-height:46px;border:0;border-radius:13px;background:var(--card);padding:0 14px}
+#search,.find{width:100%;min-height:46px;border:0;border-radius:13px;background:var(--card);padding:0 14px}
 .field{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:52px;padding:6px 0;border-bottom:1px solid var(--line)}.field small{display:block}.field input[type=number]{width:96px;text-align:right;border:0;background:var(--soft);border-radius:9px;min-height:44px;padding:0 10px}.field select{max-width:58%;border:0;background:var(--soft);border-radius:9px;min-height:44px;padding:0 8px}
 .field input[type=checkbox]{appearance:none;-webkit-appearance:none;flex:none;width:50px;height:30px;border-radius:15px;background:var(--r0);position:relative;margin:0;cursor:pointer}.field input[type=checkbox]:after{content:"";position:absolute;width:26px;height:26px;border-radius:50%;background:#fff;top:2px;left:2px;transition:left .15s}.field input:checked{background:var(--blue)}.field input:checked:after{left:22px}
 .btn{display:block;width:100%;min-height:48px;line-height:48px;text-align:center;border-radius:14px;background:var(--soft);margin-top:10px;color:var(--blue);font-weight:650;text-decoration:none}.foot{margin-top:24px}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}.two .btn{margin:0}
@@ -68,3 +68,4 @@ table{border-collapse:collapse;width:100%;font-size:.84rem;font-variant-numeric:
 #out>h2:first-child{margin-top:4px}
 .dot{display:block;width:14px;height:14px;margin:5px;border-radius:50%;box-shadow:0 0 0 2px #fff}.chips.scroll{flex-wrap:nowrap;overflow-x:auto;margin:10px -16px 0;padding:2px 16px;scrollbar-width:none}.chips.scroll button{flex:none;white-space:nowrap}
 #setup form{margin-bottom:10px;padding-bottom:12px}
+#find{flex:none;width:44px;height:44px;margin:-6px -8px -6px 0;display:grid;place-items:center;color:var(--blue)}#find svg{width:23px;height:23px}#status{max-width:46%}.find{margin:8px 0 10px}

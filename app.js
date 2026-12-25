@@ -98,12 +98,15 @@ const STAR='<svg viewBox="0 0 24 24"><path d="m12 3 2.7 5.800 6.300.8-4.600 4.40
 const item=r=>{const f=cfg.fav.includes(r.s.name),home=r.s.name===cfg.home;return`<div class="item"><button class="go" data-n="${r.n}">${sc(r.best?.q)}<span><b>${r.s.name}<em>${r.best?hr(r.best.h):''}</em></b><small>${r.best?`${range(r.best.face)}, ${wind(r.best)}<br>`:cfg.time==='any'?'No daylight left. ':'Nothing at that time. '}${f&&r.best?`${here(r)}, `:''}${dur(r.mins)}${home?', home':''}</small>${strip(r)}</span></button><button class="st" data-star="${r.s.name}" aria-pressed="${f}" aria-label="${f?'Remove':'Add'} ${r.s.name} ${f?'from':'to'} my spots">${STAR}</button></div>`};
 const norm=x=>x.toLowerCase().replace(/[^a-z0-9]/g,'');
 const esc=x=>String(x).replace(/[&<>"']/g,m=>`&#${m.charCodeAt(0)};`);
+// Every typed word must start a word in the spot's name, area or nicknames. Three letters or more can also match run together, like "tstreet".
+const words=x=>x.toLowerCase().replace(/['’]/g,'').split(/[^a-z0-9]+/).filter(Boolean);
+function hit(s,text){const q=words(text),hay=words(s.name+' '+s.area+' '+(AKA[s.name]||''));return q.every(a=>hay.some(b=>b.startsWith(a)))||norm(text).length>2&&norm(s.name).includes(norm(text))}
 let area='';
-function list(){const q=norm($('search').value),all=[...new Set(SPOTS.map(s=>s.area))];
+function list(){const q=norm($('search').value)?$('search').value:'',all=[...new Set(SPOTS.map(s=>s.area))];
  $('areas').hidden=!!q;$('areas').innerHTML=['',...all].map(a=>`<button data-area="${a}" aria-pressed="${a===area}">${a||'All areas'}</button>`).join('');
- const rows=SPOTS.map((s,n)=>[s,n]).filter(([s])=>q?norm(s.name+' '+s.area+' '+(AKA[s.name]||'')).includes(q):!area||s.area===area).map(([,n])=>session(n,day,true)).filter(Boolean);
- const fav=area&&!q?[]:rows.filter(r=>cfg.fav.includes(r.s.name)),shown=[...new Set(rows.map(r=>r.s.area))];
- $('list').innerHTML=(fav.length?'<h2>My spots</h2><div class="group">'+fav.map(item).join('')+'</div>':'')+shown.map(a=>`<h2>${a}</h2><div class="group">`+rows.filter(r=>r.s.area===a).map(item).join('')+'</div>').join('')||'<p class="empty">No spots match that search.</p>'}
+ const rows=SPOTS.map((s,n)=>[s,n]).filter(([s])=>q?hit(s,q):!area||s.area===area).map(([,n])=>session(n,day,true)).filter(Boolean);
+ const fav=area||q?[]:rows.filter(r=>cfg.fav.includes(r.s.name)),shown=[...new Set(rows.map(r=>r.s.area))];
+ $('list').innerHTML=(fav.length?'<h2>My spots</h2><div class="group">'+fav.map(item).join('')+'</div>':'')+shown.map(a=>`<h2>${a}</h2><div class="group">`+rows.filter(r=>r.s.area===a).map(item).join('')+'</div>').join('')||'<p class="empty">No spots match that search. Try a town, like Encinitas, or part of the name.</p>'}
 $('areas').onclick=e=>{const b=e.target.closest('button');if(b){const x=$('areas').scrollLeft;area=b.dataset.area;list();$('areas').scrollLeft=x;$('areas').querySelector('[aria-pressed=true]').focus({preventScroll:true})}};
 const homeAt=()=>{const s=SPOTS.find(s=>s.name===cfg.home);return[s.lat,s.lon]};
 function drawMap(){
@@ -254,12 +257,15 @@ function openLink(){const n=SPOTS.findIndex(s=>s.name===renamed(link?.get('spot'
 const BASIC=[['Foamie',[.5,1,3,4.5]],['Longboard',[.5,1,4,6]],['Mid-length',[1,2,5.5,8]],['Fish',[1.2,2,4,6]],['Shortboard',[2,3,6.5,8.5]],['Step-up',[5,6.5,11,14]]].map(([name,face])=>({name,face}));
 let pick;
 function setup(){const own=quiver().map(b=>({b,on:true}));pick={home:cfg.home,level:cfg.level,fav:new Set(cfg.fav),boards:[...own,...BASIC.filter(b=>!own.some(o=>o.b.name===b.name)).map(b=>({b,on:false}))]};drawSetup();$('setup').showModal()}
-function drawSetup(){const h=SPOTS.find(s=>s.name===pick.home),near=SPOTS.filter(s=>s!==h&&!s.skip).map(s=>[Math.hypot(s.lat-h.lat,(s.lon-h.lon)*.84),s.name]).sort((a,b)=>a[0]-b[0]).slice(0,12).map(x=>x[1]),names=[...new Set([...near,...[...pick.fav].filter(x=>x!==pick.home)])];
+// Picked spots stay visible first, then search matches, or the nearest spots when nothing is typed.
+function drawChips(){const h=SPOTS.find(s=>s.name===pick.home),t=$('sfind').value,q=norm(t),near=SPOTS.filter(s=>s!==h&&(q?hit(s,t):!s.skip)).map(s=>[Math.hypot(s.lat-h.lat,(s.lon-h.lon)*.84),s.name]).sort((a,b)=>a[0]-b[0]).slice(0,q?20:12).map(x=>x[1]),names=q?near:[...new Set([...near,...[...pick.fav].filter(x=>x!==pick.home)])];
+ $('schips').innerHTML=names.map(n=>`<button data-c="${n}" aria-pressed="${pick.fav.has(n)}">${n}</button>`).join('')||`<p class="mut">${q&&hit(h,t)?`${h.name} is your home break, so it is already included.`:'No spots match that search.'}</p>`}
+function drawSetup(){
  $('setup').innerHTML=`<div class="in"><h2 tabindex="-1" autofocus style="margin-top:4px">Make it yours</h2><p class="mut">Saved only on this device. You can change all of it later in Settings.</p>
  <div class="group" style="margin-top:14px"><label class="field">Home break<select id="shome">${$('home').innerHTML}</select></label><label class="field">Level<select id="slevel">${LEVELOPTS}</select></label></div><button class="btn" data-near>Find the spot nearest me</button>
- <h2>Favorite spots</h2><p class="mut">Your home break is included. Star any other spot later.</p><div class="chips">${names.map(n=>`<button data-c="${n}" aria-pressed="${pick.fav.has(n)}">${n}</button>`).join('')}</div>
+ <h2>Favorite spots</h2><p class="mut">Your home break is included. Star any other spot later.</p><input class="find" id="sfind" type="search" placeholder="Search all spots" aria-label="Search spots to add"><div class="chips" id="schips"></div>
  <h2>Your boards</h2><p class="mut">Pick what you ride, or skip this to hide board advice.</p><div class="chips">${pick.boards.map((x,i)=>`<button data-b="${i}" aria-pressed="${x.on}">${esc(x.b.name)}</button>`).join('')}</div>
- <details><summary>Add a specific board</summary>${BOARDFORM.replace('Add board','Add this board')}</details><button class="btn save" data-done>Done</button></div>`;$('shome').value=pick.home;$('slevel').value=pick.level}
+ <details><summary>Add a specific board</summary>${BOARDFORM.replace('Add board','Add this board')}</details><button class="btn save" data-done>Done</button></div>`;$('shome').value=pick.home;$('slevel').value=pick.level;$('sfind').oninput=drawChips;drawChips()}
 function pickHome(n){if(pick.fav.size===1&&pick.fav.has(pick.home))pick.fav.clear();pick.fav.delete(n);pick.home=n;drawSetup();$('shome').focus()}
 $('setup').onchange=e=>{if(e.target.id==='shome')pickHome(e.target.value);if(e.target.id==='slevel')pick.level=e.target.value};
 $('setup').onsubmit=e=>{e.preventDefault();const b=readBoard(e.target);if(b){pick.boards.push({b,on:true});const y=$('setup').scrollTop;drawSetup();$('setup').scrollTop=y}};
@@ -287,6 +293,8 @@ $('days').onclick=e=>{const b=e.target.closest('button');if(b){day=b.dataset.d;r
 $('out').onclick=$('list').onclick=e=>{if(e.target.closest('[data-rate]'))return openRate();const st=e.target.closest('[data-star]');if(st)return toggleFav(st.dataset.star);const b=e.target.closest('[data-n]');if(b)show(+b.dataset.n,b.dataset.day)};
 function toggleFav(n){cfg.fav=cfg.fav.includes(n)?cfg.fav.filter(x=>x!==n):[...cfg.fav,n];changed();[...document.querySelectorAll('[data-star]')].find(b=>b.dataset.star===n&&b.offsetParent)?.focus({preventScroll:true})}
 $('search').oninput=()=>data&&list();
+$('search').onkeydown=e=>{if(e.key==='Enter')e.target.blur()};
+$('find').onclick=()=>{tab='spots';area='';$('search').value='';render();scrollTo(0,0);$('search').focus()};
 $('sheet').onclose=()=>{open=null;if(dayBefore)day=dayBefore;dayBefore=null;render()};
 $('sheet').onclick=e=>{if(e.target===$('sheet'))return $('sheet').close();const b=e.target.closest('button');if(!b)return;const n=SPOTS[open].name;
  if(b.dataset.h){const i=[...$('sheet').querySelectorAll('[data-h]')].indexOf(b),t=$('sheet').querySelector('details').open;selH=+b.dataset.h;sheet();$('sheet').querySelector('details').open=t;$('sheet').querySelectorAll('[data-h]')[i].focus({preventScroll:true})}else if(b.dataset.d){day=b.dataset.d;selH=null;render();$('sheet').scrollTop=0}
