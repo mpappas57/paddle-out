@@ -10,19 +10,23 @@ function beforeRise(date,lat,deg){const doy=(Date.parse(date)-Date.parse(date.sl
 // Best two-hour session for one spot. free=true ignores drive limits and filters.
 function session(n,date,free){
  const s=SPOTS[n],d=data[n],mins=drive(s),we=isWE(date),now=nowLA();
- if(!free&&mins>(we?cfg.we:cfg.wd))return null;
+ if(!free&&(mins>(we?cfg.we:cfg.wd)||(s.baja&&!cfg.baja)))return null;
  const k=d.w.daily.time.indexOf(date);if(k<0)return null;
  const toH=x=>+x.slice(11,13)+x.slice(14,16)/60,rise=toH(d.w.daily.sunrise[k]),set=toH(d.w.daily.sunset[k]),first=rise-beforeRise(date,s.lat,6),dawn=rise-beforeRise(date,s.lat,12),hours=[];
  d.m.hourly.time.forEach((t,i)=>{if(t.slice(0,10)!==date)return;const h=+t.slice(11,13);if(h<5||h>=set)return;const e=evalHour(s,d,i);if(e)hours.push({...e,h,dark:h<dawn-1/12})});
  let best=null;
  for(let j=0;j+1<hours.length;j++){const a=hours[j],b=hours[j+1];
   if(b.h!==a.h+1||a.dark||b.h+.5>set||(date===now.date&&a.h<now.h+(free?-1:mins/60)))continue;
-  if(!free&&(a.h-mins/60<cfg.leave||!inTime(a.h)))continue;
+  if(!free&&a.h-mins/60<cfg.leave||free!==true&&!inTime(a.h))continue;
   const q=(a.score+b.score)/2;if(!best||q>best.q)best={...a,q}}
  if(!best)return free&&hours.length?{s,n,hours,mins,rise,set,first,dawn,rain:0,best:null}:null;
  const rain=d.w.hourly.precipitation.slice(Math.max(0,d.off+best.i-72),d.off+best.i).reduce((a,b)=>a+(b||0),0);
  return{s,n,best,hours,mins,rise,set,first,dawn,rain,rank:Math.max(0,best.q-mins*(we?.05:.2)-(rain>=.2?(s.runoff?15:8):0))}}
-const rank=date=>SPOTS.map((s,n)=>cfg.only&&!cfg.fav.includes(s.name)?null:session(n,date)).filter(Boolean).sort((a,b)=>b.rank-a.rank);
+// My spots is the default once there is more than the home break to choose from, until the user picks a side.
+const mine=()=>(cfg.scope||(cfg.fav.length>1?'mine':'all'))==='mine';
+// How the day compares with this spot's own best, so a mellow home break can still have a great day.
+const here=r=>{const x=r.best.q/r.s.q;return x>=80?'Great for this spot':x>=60?'Good for this spot':x>=40?'Fair for this spot':'Poor for this spot'};
+const rank=date=>SPOTS.map((s,n)=>mine()&&!cfg.fav.includes(s.name)?null:session(n,date)).filter(Boolean).sort((a,b)=>b.rank-a.rank);
 const verdict=q=>['Skip it','Marginal','Worth a surf','Good','Excellent'][ri(q)];
 const ri=x=>{const q=Math.round(x);return q>=75?4:q>=58?3:q>=40?2:q>=22?1:0};
 const sc=q=>`<span class="sc r${ri(q||0)}">${q==null?'–':Math.round(q)}</span>`;
@@ -36,12 +40,13 @@ const span2=h=>`${hr(h).slice(0,h<12&&h+2>=12?undefined:-2)} to ${hr(h+2)}`;
 const range=f=>{const a=Math.max(1,Math.round(f*.85)),b=Math.max(a+1,Math.round(f*1.15));return f<.8?'under 1 ft':`${a}-${b} ft`};
 const wind=b=>b.sp<4?'nearly calm':`${Math.round(b.sp)} mph ${compass(b.wd)}, ${b.wind.t}`;
 const tide=b=>b.tide==null?'unavailable':`${b.tide.toFixed(1)} ft${b.rising==null?'':b.rising?', rising':', falling'}`;
-function why(b){const good=[],bad=[];
- if(b.wind.f>.8)good.push(b.wind.t==='offshore'?'the wind is offshore':'the wind is light');else bad.push(`the wind is ${b.wind.t}`);
- if(b.tide!=null)(b.miss===0?good:bad).push(b.miss===0?`the tide is ${b.rising?'filling in':'dropping'} through this spot's best range`:`the tide is ${b.miss.toFixed(1)} ft outside its best range`);
- if(b.period>=11)good.push('the swell has real push');
- const c=x=>x.length>1?x.slice(0,-1).join(', ')+' and '+x.at(-1):x[0];
- return good.length?`Because ${c(good)}.${bad.length?` The catch: ${c(bad)}.`:''}`:`The catch: ${c(bad)}.`}
+function why(b){const good=[],bad=[],add=(f,g,x)=>f>=.8?g&&good.push(g):bad.push([f,x]);
+ add(b.size**.8,'the size is right',b.big==='spot'?'it is too big for this spot':b.big==='you'?'it is bigger than your usual range':'it is small');
+ add(b.wind.f**.8,b.wind.t==='offshore'?'the wind is offshore':'the wind is light',`the wind is ${b.wind.t}`);
+ if(b.tide!=null)add(b.tf,b.miss===0?`the tide is ${b.rising?'filling in':'dropping'} through this spot's best range`:'',`the tide is ${b.miss.toFixed(1)} ft outside its best range`);
+ add(b.per**.5,b.period>=11?'the swell has real push':'','the swell is short and weak');
+ const x=bad.sort((a,b)=>a[0]-b[0]).map(v=>v[1]),j=l=>l.length>1?l.slice(0,-1).join(', ')+' and '+l.at(-1):l[0];
+ return b.q>=40&&good.length?`Because ${j(good)}.${x.length?` The catch: ${j(x)}.`:''}`:x.length?`Held back because ${j(x)}.`:'Conditions are average here.'}
 const warns=r=>{const w=[],s=r.s;if(s.note)w.push(s.note);if(s.heavy&&r.best?.face>s.heavy)w.push('Heavy at this size.');
  if(r.rain>=.2)w.push(`${r.rain.toFixed(1)} in of rain in the 3 days before. Expect runoff and check water quality.`);
  if(s.baja)w.push('Bring your passport and check water quality. Tide is estimated from La Jolla.');return w.map(x=>`<p class="warn">${x}</p>`).join('')};
@@ -52,40 +57,54 @@ function render(){
  if(!dates.includes(day))day=session(0,dates[0],true)?.best||!dates[1]?dates[0]:dates[1];
  $('days').innerHTML=dates.map((d,i)=>`<button data-d="${d}" aria-pressed="${d===day}" aria-label="${wd(d,{weekday:'long',day:'numeric'})}, ${all[d][0]?verdict(all[d][0].best.q):'no sessions'}"><small>${i?wd(d,{weekday:'short'}):'Today'}</small><b>${wd(d,{day:'numeric'})}</b><i class="r${all[d][0]?ri(all[d][0].best.q):0}"></i></button>`).join('');
  $('days').hidden=tab==='settings';
- document.querySelectorAll('#time button').forEach(b=>press(b,b.dataset.t===cfg.time));$('only').checked=cfg.only;$('challenge').checked=cfg.challenge;$('home').value=cfg.home;
+ document.querySelectorAll('#time button').forEach(b=>press(b,b.dataset.t===cfg.time));document.querySelectorAll('.scope button').forEach(b=>press(b,(b.dataset.s==='mine')===mine()));$('challenge').checked=cfg.challenge;$('baja').checked=cfg.baja;$('f-border').hidden=!cfg.baja;$('home').value=cfg.home;
  document.querySelectorAll('#tabs button').forEach(b=>b.dataset.tab===tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
  for(const t of ['today','map','spots','settings'])$(t).hidden=t!==tab;
  if(tab==='today')today(all[day]);if(tab==='map')drawMap();if(tab==='spots')list();if(tab==='settings')logList();
  if(open!=null)sheet()}
 function today(rs){
  const hn=SPOTS.findIndex(s=>s.name===cfg.home),r=rs[0];let html='';
- if(!r)html=`<p class="empty">No sessions fit. ${cfg.only?'Turn off Favorites only in Settings, or try':'Try'} another day or time, or raise your drive limit in Settings.</p>`;
+ if(!r)html=`<p class="empty">No sessions fit. ${mine()?'Switch to All spots, or try':'Try'} another day or time, or raise your drive limit in Settings.</p>`;
  else{const b=r.best,bd=board(r.s,b);
  html=`<article class="hero" data-n="${r.n}"><div class="eyebrow"><div><h1>${r.s.name}</h1><p class="when">${b.q<22?'Rest day. Least bad, ':''}${span2(b.h)}</p>${b.h<r.first?`<small>First light ${sun(r.first)}</small>`:''}</div><div>${sc(b.q)}<div class="lab">${verdict(b.q)}</div></div></div>
- <p>${why(b)}</p>
+ <p>${cfg.fav.includes(r.s.name)?`<b>${here(r)}.</b> `:''}${why(b)}</p>
  <div class="hbars" aria-hidden="true">${r.hours.map((h,i)=>`<div class="${h.h===b.h||h.h===b.h+1?'on':h.dark?'dk':''}"><span><i style="height:${Math.max(4,h.score)}%"></i></span>${h.h===b.h||(h.h-b.h)%2===0?hr(h.h).slice(0,-1):'&nbsp;'}</div>`).join('')}</div>
  <dl class="stats"><div><dt>Faces</dt><dd>${range(b.face)}<small>${Math.round(b.main.t)}s ${compass(b.main.dir)} ${arr(b.main.dir)}</small></dd></div><div><dt>Wind</dt><dd>${Math.round(b.sp)} mph ${arr(b.wd)}<small>${compass(b.wd)}, ${b.wind.t}</small></dd></div><div><dt>Tide</dt><dd>${b.tide==null?'–':b.tide.toFixed(1)+' ft'}<small>${b.rising==null?'':b.rising?'Rising':'Falling'}</small></dd></div></dl>
- <div class="plan"><div><small>Leave by</small><b>${hr(b.h-r.mins/60)}</b><small>${dur(r.mins)}${r.s.baja?' with border':' drive'}</small></div><div><small>Bring</small><b>${bd.name}</b></div></div>
+ <div class="plan"><div><small>Leave by</small><b>${hr(b.h-r.mins/60)}</b><small>${dur(r.mins)}${r.s.baja?' with border':' drive'}</small></div>${bd?`<div><small>Bring</small><b>${esc(bd.name)}</b></div>`:''}</div>
  ${warns(r)}<button class="more">See the full day</button></article>`}
- const favs=[cfg.home,...cfg.fav.filter(x=>x!==cfg.home)].map(x=>session(SPOTS.findIndex(s=>s.name===x),day,true)).filter(Boolean);
- if(favs.length)html+=`<h2>Your spots</h2><div class="favs">${favs.map(f=>`<button class="fav" data-n="${f.n}"><span class="row">${sc(f.best?.q)}<span><b>${f.s.name}</b><small>${f.s.name===cfg.home?'Home break':f.s.area}</small></span></span>${strip(f)}<small>${f.best?`Best at ${hr(f.best.h)}, ${range(f.best.face)}`:'No daylight left today'}</small></button>`).join('')}</div>`;
- html+='<button class="btn" data-rate="">Rate a session you surfed</button>';
- html+=`<h2>Live near ${cfg.home}</h2>${livecard(hn)}`;
- if(rs.length>1)html+=`<h2>Next best</h2><div class="group">${rs.slice(1,9).map(item).join('')}</div>${key}<p class="mut">Color strips run from 5am to sunset, with dark hours faded. Order also counts drive time and recent rain.</p>`;
+ // Favorites always show, even past the drive limit, because the user chose them.
+ const byScore=(a,b)=>(b.best?.q??-1)-(a.best?.q??-1),favs=SPOTS.map((x,n)=>cfg.fav.includes(x.name)?session(n,day,'fav'):null).filter(Boolean).sort(byScore);
+ if(mine()){const other=SPOTS.map((x,n)=>cfg.fav.includes(x.name)?null:session(n,day)).filter(Boolean).sort((a,b)=>b.rank-a.rank)[0];
+  // Only interrupt when the drive is worth it: a bigger gap on weekdays.
+  if(other&&other.rank>(r?r.rank:0)+(isWE(day)?6:12))html+=`<button class="else" data-n="${other.n}"><span>Better elsewhere: <b>${other.s.name}</b> at ${hr(other.best.h)}, ${dur(other.mins)} away</span>${sc(other.best.q)}</button>`}
+ const myList=`<h2>My spots</h2>${favs.length?`<div class="group">${favs.map(item).join('')}</div>`:''}${favs.length<3?'<p class="mut">Tap the star on any spot to add it here.</p>':''}`;
+ html=mine()?myList+(r?'<h2>Best of my spots</h2>':'')+html:html+myList;
+ html+=weekGrid();
+ const rest=mine()?[]:rs.filter(x=>x!==r&&!cfg.fav.includes(x.s.name)).slice(0,8).sort(byScore);
+ if(rest.length)html+=`<h2>More spots</h2><div class="group">${rest.map(item).join('')}</div>`;
+ html+=`${key}<p class="mut">Color strips run from 5am to sunset, with dark hours faded.${rest.length?' More spots are the best picks after drive time and recent rain, listed by score.':''}</p>`;
+ html+=`<h2>Live near ${cfg.home}</h2>${livecard(hn)}<button class="btn" data-rate="">Rate a session you surfed</button>`;
  $('out').innerHTML=html}
+function weekGrid(){if(!cfg.fav.length)return'';const ds=data[0].w.daily.time.filter(d=>d>=nowLA().date).slice(0,7);
+ return`<h2>My spots this week</h2><div class="week"><table><thead><tr><th scope="col">Spot</th>${ds.map(d=>`<th scope="col">${wd(d,{weekday:'short'}).slice(0,2)}</th>`).join('')}</tr></thead><tbody>${SPOTS.map((x,n)=>[x,n]).filter(([x])=>cfg.fav.includes(x.name)).map(([x,n])=>`<tr><th scope="row">${x.name}</th>${ds.map(d=>{const q=session(n,d,true)?.best?.q;return`<td><button data-n="${n}" data-day="${d}" class="r${ri(q||0)}" aria-label="${x.name}, ${wd(d,{weekday:'long'})}: ${q==null?'no session left':Math.round(q)}">${q==null?'–':Math.round(q)}</button></td>`}).join('')}</tr>`).join('')}</tbody></table></div>`}
 function livecard(n){const{wave:w,wind:v}=data[n].live;if(!w&&!v)return`<p class="live mut">${liveTxt(n)}</p>`;
  const p=w?Math.round((w.ratio-1)*100):0;
  return`<div class="live"><dl class="stats">${w?`<div><dt>${w.name} buoy</dt><dd>${w.ft.toFixed(1)} ft${w.s?` at ${Math.round(w.s)}s`:''}<small>${w.dir!=null?`${compass(w.dir)} ${arr(w.dir)} `:''}${clock(w.t)}</small></dd></div>`:''}${v?`<div><dt>${v.name} wind</dt><dd>${v.mph<1?'Calm':`${Math.round(v.mph)} mph`}<small>${compass(v.dir)} ${arr(v.dir)} ${clock(v.t)}</small></dd></div>`:''}</dl>
  ${w?`<p class="mut">Forecast said ${w.mod.toFixed(1)} ft, so ${Math.abs(p)<5?'it is on track':`near-term swell is adjusted ${p>0?'up':'down'} ${Math.abs(p)}%`}.</p>`:''}</div>`}
-const item=r=>`<button class="item" data-n="${r.n}">${sc(r.best?.q)}<span><b>${r.s.name}<em>${r.best?hr(r.best.h):''}</em></b><small>${r.best?`${range(r.best.face)}, ${wind(r.best)}. `:''}${dur(r.mins)}</small>${strip(r)}</span></button>`;
-function list(){const q=$('search').value.trim().toLowerCase(),rows=SPOTS.map((s,n)=>session(n,day,true)).filter(r=>r&&(r.s.name+r.s.area).toLowerCase().includes(q));
+const STAR='<svg viewBox="0 0 24 24"><path d="m12 3 2.7 5.800 6.300.8-4.600 4.400 1.200 6.300L12 17.200 6.400 20.300 7.600 14 3 9.600l6.300-.8Z"/></svg>';
+const item=r=>{const f=cfg.fav.includes(r.s.name),home=r.s.name===cfg.home;return`<div class="item"><button class="go" data-n="${r.n}">${sc(r.best?.q)}<span><b>${r.s.name}<em>${r.best?hr(r.best.h):''}</em></b><small>${r.best?`${range(r.best.face)}, ${wind(r.best)}<br>`:cfg.time==='any'?'No daylight left. ':'Nothing at that time. '}${f&&r.best?`${here(r)}, `:''}${dur(r.mins)}${home?', home':''}</small>${strip(r)}</span></button><button class="st" data-star="${r.s.name}" aria-pressed="${f}" aria-label="${f?'Remove':'Add'} ${r.s.name} ${f?'from':'to'} my spots">${STAR}</button></div>`};
+const norm=x=>x.toLowerCase().replace(/[^a-z0-9]/g,'');
+const esc=x=>String(x).replace(/[&<>"']/g,m=>`&#${m.charCodeAt(0)};`);
+function list(){const q=$('search').value.trim().toLowerCase(),rows=SPOTS.map((s,n)=>session(n,day,true)).filter(r=>r&&norm(r.s.name+' '+r.s.area+' '+(AKA[r.s.name]||'')).includes(norm(q)));
  const fav=rows.filter(r=>cfg.fav.includes(r.s.name)),areas=[...new Set(rows.map(r=>r.s.area))];
- $('list').innerHTML=(fav.length?'<h2>Favorites</h2><div class="group">'+fav.map(item).join('')+'</div>':'')+areas.map(a=>`<h2>${a}</h2><div class="group">`+rows.filter(r=>r.s.area===a).map(item).join('')+'</div>').join('')||'<p class="empty">No spots match that search.</p>'}
+ $('list').innerHTML=(fav.length?'<h2>My spots</h2><div class="group">'+fav.map(item).join('')+'</div>':'')+areas.map(a=>`<h2>${a}</h2><div class="group">`+rows.filter(r=>r.s.area===a).map(item).join('')+'</div>').join('')||'<p class="empty">No spots match that search.</p>'}
+const homeAt=()=>{const s=SPOTS.find(s=>s.name===cfg.home);return[s.lat,s.lon]};
 function drawMap(){
- if(!map){map=L.map('leaflet').setView([32.86,-117.27],11);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:17,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);pins=L.layerGroup().addTo(map)}
+ if(!map){map=L.map('leaflet').setView(homeAt(),12);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:17,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);pins=L.layerGroup().addTo(map)}
  map.invalidateSize();pins.clearLayers();
- SPOTS.forEach((s,n)=>{const r=session(n,day,true);L.marker([s.lat,s.lon],{title:s.name,alt:s.name,zIndexOffset:Math.round((r?.best?.q||0)*10),icon:L.divIcon({className:'pin',iconSize:[36,36],html:sc(r?.best?.q)})}).on('click',()=>show(n)).addTo(pins)})}
-function show(n){open=n;selH=null;sheet();if(!$('sheet').open)$('sheet').showModal();$('sheet').scrollTop=0}
+ SPOTS.forEach((s,n)=>{if(mine()&&!cfg.fav.includes(s.name))return;const r=session(n,day,true);L.marker([s.lat,s.lon],{title:s.name,alt:s.name,zIndexOffset:Math.round((r?.best?.q||0)*10),icon:L.divIcon({className:'pin',iconSize:[36,36],html:sc(r?.best?.q)})}).on('click',()=>show(n)).addTo(pins)})}
+let dayBefore=null;
+function show(n,d){if(open==null)dayBefore=day;if(d)day=d;open=n;selH=null;sheet();if(!$('sheet').open)$('sheet').showModal();$('sheet').scrollTop=0}
 function sheet(){
  const r=session(open,day,true),el=$('sheet');if(!r){el.close();return}
  const s=r.s,hs=r.hours,fav=cfg.fav.includes(s.name);if(!hs.some(h=>h.h===selH))selH=r.best?.h??hs.at(-1).h;
@@ -96,14 +115,16 @@ function sheet(){
  const week=data[0].w.daily.time.filter(d=>d>=nowLA().date).map(d=>[d,session(open,d,true)]);
  el.innerHTML=`<div class="in"><div class="head"><h2 id="sheetname" tabindex="-1" autofocus>${s.name}</h2><button class="ico" data-a="fav" aria-pressed="${fav}" aria-label="Favorite"><svg viewBox="0 0 24 24"><path d="m12 3 2.700 5.800 6.300.8-4.600 4.400 1.200 6.300L12 17.200 6.400 20.300 7.600 14 3 9.600l6.300-.8Z"/></svg></button><button class="ico" data-a="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
  <p class="mut">${s.area}, ${s.type} break, ${dur(r.mins)} away. </p><p class="mut">Dawn ${sun(r.dawn)}, first light ${sun(r.first)}, sunrise ${sun(r.rise)}, sunset ${sun(r.set)}</p>
- <div class="read" aria-live="polite"><div class="row">${sc(b.score)}<span><b>${verdict(b.score)}</b><small>${wd(day,{weekday:'long'})} at ${hr(b.h)}${b.dark?' (still dark)':''}, bring the ${board(s,b).name}</small></span></div>
+ <div class="read" aria-live="polite"><div class="row">${sc(b.score)}<span><b>${verdict(b.score)}</b><small>${wd(day,{weekday:'long'})} at ${hr(b.h)}${b.dark?' (still dark)':''}${board(s,b)?`, bring the ${esc(board(s,b).name)}`:''}</small></span></div>
  <dl class="stats"><div><dt>Faces</dt><dd>${range(b.face)}</dd></div><div><dt>Swell</dt><dd>${b.main.h.toFixed(1)} ft<small>${Math.round(b.main.t)}s ${compass(b.main.dir)} ${arr(b.main.dir)}</small></dd></div><div><dt>Wind</dt><dd>${Math.round(b.sp)} mph<small>${compass(b.wd)} ${arr(b.wd)}</small></dd></div><div><dt>Tide</dt><dd>${b.tide==null?'–':b.tide.toFixed(1)+' ft'}<small>${b.rising==null?'':b.rising?'Rising':'Falling'}</small></dd></div></dl></div>
+ <div class="wk" role="group" aria-label="Day">${week.map(([d,x])=>`<button data-d="${d}" aria-pressed="${d===day}" aria-label="${wd(d,{weekday:'long'})}: ${x?.best?Math.round(x.best.q):'no session left'}"><small>${wd(d,{weekday:'short'})}</small><b class="r${ri(x?.best?.q||0)}">${x?.best?Math.round(x.best.q):'–'}</b></button>`).join('')}</div>
+ ${b===r.hours.find(x=>x.h===r.best?.h)?`<p>${here(r)}. ${why(r.best)}</p>`:''}
  ${plot('Session score','Tap an hour',h=>h.score,100,h=>'r'+ri(h.score))}${plot('Face height',`Peak ${range(mx===4?Math.max(...hs.map(h=>h.face)):mx)}`,h=>h.face,mx,()=>'f')}
  ${td.length===hs.length?`<div class="chart"><h3>Tide<small>Shaded: best here, ${s.tide[0]} to ${s.tide[1]} ft</small></h3><div class="plot tide"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><rect x="0" width="100" y="${y(s.tide[1])}" height="${y(s.tide[0])-y(s.tide[1])}"/><path d="M${hs.map((h,i)=>`${(i+.5)/hs.length*100} ${y(h.tide)}`).join('L')}"/></svg>${hs.map(h=>`<button data-h="${h.h}" class="${h.h===selH?'sel':''}" aria-label="${hr(h.h)}, tide ${h.tide.toFixed(1)} ft"></button>`).join('')}</div>${axis}</div>`:'<p class="mut">Tide data is unavailable right now.</p>'}
  ${warns(r)}${tuneTxt(s.name)?`<p class="mut">${tuneTxt(s.name)}</p>`:''}<button class="btn" data-a="rate">Rate a session here</button><h2>Live readings</h2>${livecard(open)}
- <h2>Best session each day</h2><div class="group">${week.map(([d,x])=>x?.best?`<button class="item" data-d="${d}">${sc(x.best.q)}<span><b>${wd(d,{weekday:'long'})}<em>${hr(x.best.h)}</em></b><small>${range(x.best.face)}, ${wind(x.best)}</small>${strip(x)}</span></button>`:'').join('')}</div>${key}
+ 
  <details><summary>Hourly table</summary><table><tr><th>Time<th>Score<th>Faces<th>Wind<th>Tide</tr>${hs.map(h=>`<tr><td>${hr(h.h)}<td>${Math.round(h.score)}<td>${range(h.face)}<td>${wind(h)}<td>${tide(h)}</tr>`).join('')}</table></details>
- <div class="two"><a class="btn" target="_blank" rel="noopener" href="https://www.surfline.com/search/${encodeURIComponent(s.name.split(' / ')[0])}">Surfline cams</a><a class="btn" target="_blank" rel="noopener" href="https://maps.apple.com/?daddr=${s.lat},${s.lon}">Directions</a></div>
+ <div class="two"><a class="btn" target="_blank" rel="noopener" href="https://www.surfline.com/search/${encodeURIComponent(s.name.split(' / ')[0])}">Surfline cams</a><a class="btn" target="_blank" rel="noopener" href="https://maps.apple.com/?daddr=${s.lat},${s.lon}">Directions</a></div><button class="btn" data-a="share">Share this session</button>
  ${cfg.home===s.name?'':'<button class="btn" data-a="home">Make this my home break</button>'}</div>`}
 async function get(u,ms=3e4){const r=await fetch(u,{signal:AbortSignal.timeout(ms)});if(!r.ok)throw Error(`${new URL(u).hostname} returned ${r.status}`);return r.json()}
 function use(raw){const{m,w,tides}=raw;data=SPOTS.map((s,n)=>{const off=w[n].hourly.time.indexOf(m[n].hourly.time[0]);if(off<0)throw Error('forecast times did not line up');
@@ -161,17 +182,21 @@ async function load(){if(busy)return;busy=true;$('status').textContent=data?'Ref
  try{await(await caches.open('forecast')).put('./forecast.json',new Response(JSON.stringify(raw)))}catch{}
  }catch(e){if(data)$('status').textContent=stamp()+'. Could not refresh, showing the saved copy.';else $('out').innerHTML=`<p class="empty">Could not load the forecast. ${e.message}. Check your connection and reopen the app.</p>`}
  busy=false}
-$('fields').innerHTML=Object.entries(FIELDS).map(([k,[l]])=>`<label class="field">${l}<input type="number" step="any" data-k="${k}"></label>`).join('');
-$('boards').innerHTML=[...new Set(BOARDS.map(b=>b.name))].map(n=>`<div class="field">${n}<small>${BOARDS.filter(b=>b.name===n).map(b=>`${b.face[1]}-${b.face[2]}`).join(' and ')} ft</small></div>`).join('');
+$('fields').innerHTML=Object.entries(FIELDS).filter(([k])=>k!=='lat'&&k!=='lon').map(([k,[l]])=>`<label class="field" id="f-${k}">${l}<input type="number" step="any" data-k="${k}"></label>`).join('');
+function boardList(){$('boards').innerHTML=(quiver().length?`<div class="group">${quiver().map((b,i)=>`<div class="field"><span>${esc(b.name)}<small>Best around ${b.face[1]} to ${b.face[2]} ft</small></span><button class="ico" data-bdel="${i}" aria-label="Remove ${esc(b.name)}"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>`).join('')}</div>`:'<p class="mut">No boards, so the app skips board advice.</p>')+'<form id="badd" class="group"><label class="field">Board<input name="n" required maxlength="40" placeholder="Name and size"></label><label class="field">Good from (ft)<input name="a" type="number" min="0.5" max="20" step="0.5" required></label><label class="field">Good to (ft)<input name="b" type="number" min="1" max="30" step="0.5" required></label><button class="btn">Add board</button></form>'}
+$('boards').onclick=e=>{const b=e.target.closest('[data-bdel]');if(b){cfg.boards=quiver().filter((_,i)=>i!==+b.dataset.bdel);save();boardList()}};
+$('boards').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target),a=+f.get('a'),b=Math.max(a+.5,+f.get('b')),n=f.get('n').trim();if(!n)return;cfg.boards=[...quiver(),{name:n,face:[+(a*.65).toFixed(1),a,b,+(b*1.3).toFixed(1)]}];save();boardList()};
+boardList();
 const fill=()=>document.querySelectorAll('[data-k]').forEach(e=>e.value=cfg[e.dataset.k]);fill();
 const changed=()=>{save();render()};
 $('fields').onchange=e=>{const v=parseFloat(e.target.value);if(Number.isFinite(v)){cfg[e.target.dataset.k]=v;changed()}else fill()};
 $('tabs').onclick=e=>{const b=e.target.closest('button');if(b){tab=b.dataset.tab;render();scrollTo(0,0)}};
 $('time').onclick=e=>{const b=e.target.closest('button');if(b){cfg.time=b.dataset.t;changed()}};
-for(const k of ['only','challenge'])$(k).onchange=e=>{cfg[k]=e.target.checked;changed()};
+for(const k of ['challenge','baja'])$(k).onchange=e=>{cfg[k]=e.target.checked;changed()};
+for(const x of document.querySelectorAll('.scope'))x.onclick=e=>{const b=e.target.closest('button');if(b){cfg.scope=b.dataset.s;changed()}};
 $('home').innerHTML=[...new Set(SPOTS.map(s=>s.area))].map(a=>`<optgroup label="${a}">${SPOTS.filter(s=>s.area===a).map(s=>`<option>${s.name}</option>`).join('')}</optgroup>`).join('');
 // A new home break also becomes the driving start point.
-function setHome(n){cfg.home=n;const s=SPOTS.find(s=>s.name===n);cfg.lat=s.lat;cfg.lon=s.lon;if(!cfg.fav.includes(n))cfg.fav.push(n);fill();changed()}
+function setHome(n){if(cfg.fav.length===1&&cfg.fav[0]===cfg.home)cfg.fav=[];cfg.home=n;const s=SPOTS.find(s=>s.name===n);cfg.lat=s.lat;cfg.lon=s.lon;if(map)map.setView(homeAt(),12);if(!cfg.fav.includes(n))cfg.fav.push(n);fill();changed()}
 $('home').onchange=e=>setHome(e.target.value);
 // Session ratings
 let R=null;
@@ -205,22 +230,43 @@ $('log').onclick=async e=>{const d=e.target.closest('[data-del]');if(d){cfg.log.
  else if(e.target.id==='copylog')try{await navigator.clipboard.writeText(JSON.stringify(cfg.log));e.target.textContent='Copied'}catch{e.target.textContent='Copy is not available in this browser'}};
 const APP='https://mpappas57.github.io/paddle-out/';
 $('share').onclick=async()=>{try{if(navigator.share)await navigator.share({title:'Paddle Out',text:'Where and when to surf today. Open in Safari, then Share > Add to Home Screen.',url:APP});else{await navigator.clipboard.writeText(APP);$('share').textContent='Link copied'}}catch(e){if(e.name!=='AbortError')$('share').textContent=APP}};
+async function shareSession(btn){const s=SPOTS[open],r=session(open,day,true),url=`${APP}?spot=${encodeURIComponent(s.name)}&day=${day}`,text=r?.best?`${s.name}, ${wd(day,{weekday:'long'})} at ${hr(r.best.h)}: ${range(r.best.face)}, ${Math.round(r.best.q)}/100`:s.name;
+ try{if(navigator.share)await navigator.share({title:'Paddle Out',text,url});else{await navigator.clipboard.writeText(text+' '+url);btn.textContent='Copied'}}catch(e){if(e.name!=='AbortError')btn.textContent='Sharing is not available here'}}
+// Links from Share open that spot and day, once.
+let link=new URLSearchParams(location.search);
+function openLink(){const n=SPOTS.findIndex(s=>s.name===link?.get('spot')),d=link?.get('day');link=null;history.replaceState(null,'',location.pathname);if(n<0)return false;show(n,data[0].w.daily.time.includes(d)&&d>=nowLA().date?d:undefined);return true}
+// First run: home break, favorites, boards. Existing choices are filled in.
+const BASIC=[['Longboard',[.5,1,3,5]],['Fish',[1.2,2,4,6]],['Shortboard',[2,3,6.5,8.5]],['Step-up',[5,6.5,11,14]]].map(([name,face])=>({name,face}));
+let pick;
+function setup(){pick={home:cfg.home,fav:new Set(cfg.fav),b:'keep'};drawSetup();$('setup').showModal()}
+function drawSetup(){const h=SPOTS.find(s=>s.name===pick.home),near=SPOTS.filter(s=>s!==h).map(s=>[Math.hypot(s.lat-h.lat,(s.lon-h.lon)*.84),s.name]).sort((a,b)=>a[0]-b[0]).slice(0,12).map(x=>x[1]),names=[...new Set([...near,...[...pick.fav].filter(x=>x!==pick.home)])];
+ $('setup').innerHTML=`<div class="in"><h2 tabindex="-1" autofocus style="margin-top:4px">Set up your spots</h2><p class="mut">Your favorites lead the app. You can change all of this later.</p>
+ <div class="group" style="margin-top:14px"><label class="field">Home break<select id="shome">${$('home').innerHTML}</select></label><label class="field">Boards<select id="sboards"><option value="keep">${esc(quiver()[0]?.name||'None')}${quiver().length>1?` and ${quiver().length-1} more`:''}</option><option value="basic">Longboard, fish, shortboard, step-up</option><option value="none">Skip board advice</option></select></label></div>
+ <h2>Where else do you surf?</h2><div class="chips">${names.map(n=>`<button data-c="${n}" aria-pressed="${pick.fav.has(n)}">${n}</button>`).join('')}</div><p class="mut">Star any other spot later from Spots or the map.</p><button class="btn save" data-done>Done</button></div>`;$('shome').value=pick.home;$('sboards').value=pick.b}
+$('setup').onchange=e=>{if(e.target.id==='shome'){if(pick.fav.size===1&&pick.fav.has(pick.home))pick.fav.clear();pick.fav.delete(pick.home);pick.home=e.target.value;drawSetup();$('shome').focus()}else pick.b=e.target.value};
+$('setup').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.c){const n=b.dataset.c;pick.fav.has(n)?pick.fav.delete(n):pick.fav.add(n);press(b,pick.fav.has(n))}
+ else{cfg.fav=[...new Set([pick.home,...pick.fav])];cfg.scope=cfg.fav.length>1?'mine':'all';if(pick.home!==cfg.home)setHome(pick.home);if(pick.b!=='keep'){cfg.boards=pick.b==='none'?[]:BASIC;boardList()}$('setup').close()}};
+$('setup').onclose=()=>{cfg.setup=true;changed()};
+$('again').onclick=setup;
 const phone=/iPhone|iPad/.test(navigator.userAgent),installed=navigator.standalone||matchMedia('(display-mode: standalone)').matches;
 if(phone&&!installed&&!cfg.noInstall){$('install').hidden=false;$('install').innerHTML='<img src="icons/180.png?v=2" alt=""><p><b>Put this on your Home Screen</b><br>In Safari, tap Share, then Add to Home Screen.</p><button class="ico" aria-label="Dismiss"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>';$('install').querySelector('button').onclick=()=>{cfg.noInstall=true;save();$('install').hidden=true}}
 $('days').onclick=e=>{const b=e.target.closest('button');if(b){day=b.dataset.d;render()}};
-$('out').onclick=$('list').onclick=e=>{if(e.target.closest('[data-rate]'))return openRate();const b=e.target.closest('[data-n]');if(b)show(+b.dataset.n)};
+$('out').onclick=$('list').onclick=e=>{if(e.target.closest('[data-rate]'))return openRate();const st=e.target.closest('[data-star]');if(st)return toggleFav(st.dataset.star);const b=e.target.closest('[data-n]');if(b)show(+b.dataset.n,b.dataset.day)};
+function toggleFav(n){cfg.fav=cfg.fav.includes(n)?cfg.fav.filter(x=>x!==n):[...cfg.fav,n];changed();[...document.querySelectorAll('[data-star]')].find(b=>b.dataset.star===n&&b.offsetParent)?.focus({preventScroll:true})}
 $('search').oninput=()=>data&&list();
-$('sheet').onclose=()=>{open=null};
+$('sheet').onclose=()=>{open=null;if(dayBefore)day=dayBefore;dayBefore=null;render()};
 $('sheet').onclick=e=>{if(e.target===$('sheet'))return $('sheet').close();const b=e.target.closest('button');if(!b)return;const n=SPOTS[open].name;
  if(b.dataset.h){const i=[...$('sheet').querySelectorAll('[data-h]')].indexOf(b),t=$('sheet').querySelector('details').open;selH=+b.dataset.h;sheet();$('sheet').querySelector('details').open=t;$('sheet').querySelectorAll('[data-h]')[i].focus({preventScroll:true})}else if(b.dataset.d){day=b.dataset.d;selH=null;render();$('sheet').scrollTop=0}
  else if(b.dataset.a==='rate')openRate(n);
+ else if(b.dataset.a==='share')shareSession(b);
  else if(b.dataset.a==='close')$('sheet').close();
- else if(b.dataset.a==='fav'){cfg.fav=cfg.fav.includes(n)?cfg.fav.filter(x=>x!==n):[...cfg.fav,n];changed()}
+ else if(b.dataset.a==='fav')toggleFav(n)
  else if(b.dataset.a==='home')setHome(n)};
 $('loc').onclick=()=>navigator.geolocation.getCurrentPosition(p=>{cfg.lat=+p.coords.latitude.toFixed(3);cfg.lon=+p.coords.longitude.toFixed(3);fill();changed()},()=>{$('status').textContent='Location is unavailable. Enter your latitude and longitude instead.'});
 const STALE=30*60e3; // refresh when the forecast is older than 30 minutes
 const freshen=()=>{if(!document.hidden&&Date.now()-at>STALE)load()};
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){render();freshen()}});
 setInterval(freshen,60e3);
-(async()=>{render();try{const c=await caches.match('./forecast.json');if(c){const raw=await c.json();if(raw.key===SPOTS.map(s=>s.name).join()&&Date.now()-raw.at<3*864e5)use(raw)}}catch{}load()})();
+const firstData=()=>{if(firstData.done||!data)return;firstData.done=1;if(link?.get('spot')&&openLink())return;if(!cfg.setup)setup()};
+(async()=>{render();try{const c=await caches.match('./forecast.json');if(c){const raw=await c.json();if(raw.key===SPOTS.map(s=>s.name).join()&&Date.now()-raw.at<3*864e5){use(raw);firstData()}}}catch{}await load();firstData()})();
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
