@@ -109,6 +109,7 @@ function applyLive({live,bm}){
  const hourIdx=(d,t)=>{const x=nowLA(new Date(t));return d.m.hourly.time.indexOf(`${x.date}T${String(Math.floor(x.h)).padStart(2,'0')}:00`)};
  const age=o=>(Date.now()-Date.parse(o.t))/36e5,st=live?.stations||{},ids=Object.keys(BUOYS);
  SPOTS.forEach((s,n)=>{const d=data[n],id=BUOY_FOR[s.name]||BUOY_FOR[s.area],o=st[id]?.wave;d.live={};
+  d.live.why=!live?'Live readings could not be loaded, so this is forecast only.':!id?`There is no working buoy near ${s.name}, so this is forecast only.`:!o||age(o)>=3?`The ${BUOYS[id][0]} buoy has not reported in the last 3 hours, so this is forecast only.`:'The buoy could not be compared with the forecast, so this is forecast only.';
   if(o&&age(o)<3){const j=hourIdx(d,o.t),mod=bm?.[ids.indexOf(id)]?.hourly.wave_height[j];
    if(j>=0&&mod>.3){const ratio=Math.min(1.6,Math.max(.6,o.ft/mod));d.k=d.m.hourly.time.map((_,i)=>i<j?1:1+(ratio-1)*Math.exp(-(i-j)/12));d.live.wave={...o,name:BUOYS[id][0],mod,ratio}}}
   const mi=w=>Math.hypot((w[1]-s.lat)*69,(w[2]-s.lon)*57.5),w=Object.keys(WINDS).filter(k=>mi(WINDS[k])<12)[0],v=st[w]?.wind;
@@ -121,7 +122,7 @@ const clock=t=>new Date(t).toLocaleTimeString('en-US',{timeZone:TZ,hour:'numeric
 function liveTxt(n){const{wave:w,wind:v}=data[n].live,x=[];
  if(w){const p=Math.round((w.ratio-1)*100);x.push(`${w.name} buoy, ${clock(w.t)}: ${w.ft.toFixed(1)} ft${w.s?` at ${Math.round(w.s)}s`:''}${w.dir!=null?' '+compass(w.dir):''}. The forecast said ${w.mod.toFixed(1)} ft, so ${Math.abs(p)<5?'it is on track':`near-term swell is adjusted ${p>0?'up':'down'} ${Math.abs(p)}%`}.`)}
  if(v)x.push(`${v.name} wind, ${clock(v.t)}: ${v.mph<1?'calm':`${Math.round(v.mph)} mph ${compass(v.dir)}`}.`);
- return x.length?x.join(' '):'No recent live readings near this spot, so this is forecast only.'}
+ return x.length?x.join(' '):data[n].live.why}
 const LIVE=['localhost','127.0.0.1'].includes(location.hostname)?'live.json':'https://raw.githubusercontent.com/mpappas57/paddle-out/live/live.json';
 let busy=false;
 async function load(){if(busy)return;busy=true;$('status').textContent=data?'Refreshing…':'';
@@ -132,7 +133,7 @@ async function load(){if(busy)return;busy=true;$('status').textContent=data?'Ref
   get(LIVE.startsWith('http')?LIVE:new URL(LIVE,location).href).catch(()=>null),
   get(`https://marine-api.open-meteo.com/v1/marine?latitude=${B.map(b=>b[1])}&longitude=${B.map(b=>b[2])}&timezone=${TZ}&cell_selection=sea&forecast_days=7&length_unit=imperial&hourly=wave_height`).catch(()=>null),
   ...st.map(s=>get(`https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=predictions&station=${s}&datum=MLLW&time_zone=lst_ldt&units=english&interval=h&format=json&begin_date=${start}&range=192`).catch(()=>({})))]);
- const raw={at:Date.now(),m,w,live,bm,tides:Object.fromEntries(st.map((s,i)=>[s,Object.fromEntries((t[i].predictions||[]).map(p=>[p.t.replace(' ','T'),+p.v]))]))};
+ const raw={key:SPOTS.map(s=>s.name).join(),at:Date.now(),m,w,live,bm,tides:Object.fromEntries(st.map((s,i)=>[s,Object.fromEntries((t[i].predictions||[]).map(p=>[p.t.replace(' ','T'),+p.v]))]))};
  use(raw);$('status').textContent=stamp()+(t.some(x=>!x.predictions)?'. Some tide data is missing.':'');
  try{await(await caches.open('forecast')).put('./forecast.json',new Response(JSON.stringify(raw)))}catch{}
  }catch(e){if(data)$('status').textContent=stamp()+'. Could not refresh, showing the saved copy.';else $('out').innerHTML=`<p class="empty">Could not load the forecast. ${e.message}. Check your connection and reopen the app.</p>`}
@@ -167,5 +168,5 @@ const STALE=30*60e3; // refresh when the forecast is older than 30 minutes
 const freshen=()=>{if(!document.hidden&&Date.now()-at>STALE)load()};
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){render();freshen()}});
 setInterval(freshen,60e3);
-(async()=>{render();try{const c=await caches.match('./forecast.json');if(c){const raw=await c.json();if(Date.now()-raw.at<3*864e5)use(raw)}}catch{}load()})();
+(async()=>{render();try{const c=await caches.match('./forecast.json');if(c){const raw=await c.json();if(raw.key===SPOTS.map(s=>s.name).join()&&Date.now()-raw.at<3*864e5)use(raw)}}catch{}load()})();
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
