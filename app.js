@@ -1,4 +1,4 @@
-const LEVELOPTS=Object.entries(LEVELS).map(([k,v])=>`<option value="${k}">${v[0]}, ${v[1][1]} to ${v[1][2]} ft</option>`).join('');
+const LEVELOPTS=Object.entries(LEVELS).map(([k,v])=>`<option value="${k}">${v[0]}</option>`).join('');
 let data,day,tab='today',map,pins,selH=null,open=null;
 const TZ='America/Los_Angeles';
 const nowLA=(when=new Date())=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(when).map(x=>[x.type,x.value]));return{date:`${p.year}-${p.month}-${p.day}`,h:+p.hour+p.minute/60}};
@@ -22,7 +22,7 @@ function session(n,date,free){
   const q=(a.score+b.score)/2;if(!best||q>best.q)best={...a,q}}
  if(!best)return free&&hours.length?{s,n,hours,mins,rise,set,first,dawn,rain:0,best:null}:null;
  const rain=d.w.hourly.precipitation.slice(Math.max(0,d.off+best.i-72),d.off+best.i).reduce((a,b)=>a+(b||0),0);
- return{s,n,best,hours,mins,rise,set,first,dawn,rain,rank:Math.max(0,best.q-mins*(we?.05:.2)-(rain>=.2?(s.runoff?15:8):0))}}
+ return{s,n,best,hours,mins,rise,set,first,dawn,rain,rank:Math.max(0,best.q*fitOf(s,best)-mins*(we?.05:.2)-(rain>=.2?(s.runoff?15:8):0))}}
 // Stands in for a spot whose area has not been downloaded yet.
 const stub=n=>({s:SPOTS[n],n,hours:[],mins:drive(SPOTS[n]),best:null,wait:true});
 const look=(n,date,free)=>data[n]?session(n,date,free):stub(n);
@@ -33,7 +33,7 @@ const days7=()=>data[refN()].w.daily.time.filter(d=>d>=nowLA().date).slice(0,7);
 const mine=()=>(cfg.scope||(cfg.fav.length>1?'mine':'all'))==='mine';
 // How the day compares with this spot's own best, so a mellow home break can still have a great day.
 const here=r=>{const x=r.best.q/r.s.q;return x>=80?'Great for this spot':x>=60?'Good for this spot':x>=40?'Fair for this spot':'Poor for this spot'};
-const rank=date=>SPOTS.map((s,n)=>mine()&&!cfg.fav.includes(s.name)?null:session(n,date)).filter(Boolean).sort((a,b)=>b.rank-a.rank);
+const rank=date=>SPOTS.map((s,n)=>mine()&&!cfg.fav.includes(s.name)?null:session(n,date)).filter(Boolean).sort((a,b)=>b.rank-a.rank||a.mins-b.mins);
 const verdict=q=>['Skip it','Marginal','Worth a surf','Good','Excellent'][ri(q)];
 const ri=x=>{const q=Math.round(x);return q>=75?4:q>=58?3:q>=40?2:q>=22?1:0};
 const sc=q=>`<span class="sc r${ri(q||0)}">${q==null?'–':Math.round(q)}</span>`;
@@ -48,13 +48,14 @@ const range=f=>{const a=Math.max(1,Math.round(f*.85)),b=Math.max(a+1,Math.round(
 const wind=b=>b.sp<4?'nearly calm':`${Math.round(b.sp)} mph ${compass(b.wd)}, ${b.wind.t}`;
 const tide=b=>b.tide==null?'unavailable':`${b.tide.toFixed(1)} ft${b.rising==null?'':b.rising?', rising':', falling'}`;
 function why(b){const good=[],bad=[],add=(f,g,x)=>f>=.8?g&&good.push(g):bad.push([f,x]);
- if(b.hard)bad.push([0,'this spot is not suited to beginners']);
- add(b.size**.8,'the size is right',b.big==='spot'?'it is too big for this spot':b.big==='you'?'it is bigger than your usual range':'it is small');
+ add(b.size**.8,'the size is right',b.big?'it is too big for this spot':'it is small');
  add(b.wind.f**.8,b.wind.t==='offshore'?'the wind is offshore':'the wind is light',`the wind is ${b.wind.t}`);
  if(b.tide!=null)add(b.tf,b.miss===0?`the tide is ${b.rising?'filling in':'dropping'} through this spot's best range`:'',`the tide is ${b.miss.toFixed(1)} ft outside its best range`);
  add(b.per**.5,b.period>=11?'the swell has real push':'','the swell is short and weak');
  const x=bad.sort((a,b)=>a[0]-b[0]).map(v=>v[1]),j=l=>l.length>1?l.slice(0,-1).join(', ')+' and '+l.at(-1):l[0];
  return b.q>=40&&good.length?`Because ${j(good)}.${x.length?` The catch: ${j(x)}.`:''}`:x.length?`Held back because ${j(x)}.`:'Conditions are average here.'}
+// Level shows up as advice next to the score, never inside it.
+const levelNote=(s,b)=>{const l=(LEVELS[cfg.level]||LEVELS.advanced)[0].toLowerCase(),t=tooHard(s)?'This spot is not suited to beginners.':tooBig(b)?cfg.level==='beginner'?'Likely too big for a beginner.':`Bigger than most ${l} surfers look for.`:'';return t&&`<p class="warn">${t}</p>`};
 const warns=r=>{const w=[],s=r.s;if(s.note)w.push(s.note);if(s.heavy&&r.best?.face>s.heavy)w.push('Heavy at this size.');
  if(r.rain>=.2)w.push(`${r.rain.toFixed(1)} in of rain in the 3 days before. Expect runoff and check water quality.`);
  if(s.sewage)w.push('Often affected by Tijuana River sewage. Check the county beach advisories first.');
@@ -78,14 +79,14 @@ function today(rs){
  else if(!r)html=`<p class="empty">No sessions fit. ${mine()?'Switch to All spots, or try':'Try'} another day or time, or raise your drive limit in Settings.</p>`;
  else{const b=r.best,bd=board(r.s,b);
  html=`<article class="hero" data-n="${r.n}"><div class="eyebrow"><div><h1>${r.s.name}</h1><p class="when">${b.q<22?'Rest day. Least bad, ':''}${span2(b.h)}</p>${b.h<r.first?`<small>First light ${sun(r.first)}</small>`:''}</div><div>${sc(b.q)}<div class="lab">${verdict(b.q)}</div></div></div>
- <p>${cfg.fav.includes(r.s.name)?`<b>${here(r)}.</b> `:''}${why(b)}</p>
+ <p>${cfg.fav.includes(r.s.name)?`<b>${here(r)}.</b> `:''}${why(b)}</p>${levelNote(r.s,b)}
  <div class="hbars" aria-hidden="true">${r.hours.map((h,i)=>`<div class="${h.h===b.h||h.h===b.h+1?'on':h.dark?'dk':''}"><span><i style="height:${Math.max(4,h.score)}%"></i></span>${h.h===b.h||(h.h-b.h)%2===0?hr(h.h).slice(0,-1):'&nbsp;'}</div>`).join('')}</div>
  <dl class="stats"><div><dt>Faces</dt><dd>${range(b.face)}<small>${Math.round(b.main.t)}s ${compass(b.main.dir)} ${arr(b.main.dir)}</small></dd></div><div><dt>Wind</dt><dd>${Math.round(b.sp)} mph ${arr(b.wd)}<small>${compass(b.wd)}, ${b.wind.t}</small></dd></div><div><dt>Tide</dt><dd>${b.tide==null?'–':b.tide.toFixed(1)+' ft'}<small>${b.rising==null?'':b.rising?'Rising':'Falling'}</small></dd></div></dl>
  <div class="plan"><div><small>Leave by</small><b>${hr(b.h-r.mins/60)}</b><small>${dur(r.mins)}${r.s.baja?' with border':' drive'}</small></div>${bd?`<div><small>Bring</small><b>${esc(bd.name)}</b></div>`:''}</div>
  ${warns(r)}<button class="more">See the full day</button></article>`}
  // Favorites always show, even past the drive limit, because the user chose them.
  const byScore=(a,b)=>(b.best?.q??-1)-(a.best?.q??-1),favs=SPOTS.map((x,n)=>cfg.fav.includes(x.name)?look(n,day,'fav'):null).filter(Boolean).sort(byScore);
- if(mine()){const other=SPOTS.map((x,n)=>cfg.fav.includes(x.name)?null:session(n,day)).filter(Boolean).sort((a,b)=>b.rank-a.rank)[0];
+ if(mine()){const other=SPOTS.map((x,n)=>cfg.fav.includes(x.name)?null:session(n,day)).filter(Boolean).sort((a,b)=>b.rank-a.rank||a.mins-b.mins)[0];
   // Only interrupt when the drive is worth it: a bigger gap on weekdays.
   if(other&&other.rank>(r?r.rank:0)+(isWE(day)?6:12))html+=`<button class="else" data-n="${other.n}"><span>Better elsewhere: <b>${other.s.name}</b> at ${hr(other.best.h)}, ${dur(other.mins)} away</span>${sc(other.best.q)}</button>`}
  const myList=`<h2>My spots</h2>${favs.length?`<div class="group">${favs.map(item).join('')}</div>`:''}${favs.length<3?'<p class="mut">Tap the star on any spot to add it here.</p>':''}`;
@@ -93,7 +94,7 @@ function today(rs){
  html+=weekGrid();
  const per={},rest=mine()?[]:rs.filter(x=>x!==r&&!cfg.fav.includes(x.s.name)&&(per[x.s.area]=(per[x.s.area]||0)+1)<=2).slice(0,8).sort(byScore);
  if(rest.length)html+=`<h2>More spots</h2><div class="group">${rest.map(item).join('')}</div>`;
- html+=`${key}<p class="mut">Color strips run from 5am to sunset, with dark hours faded.${rest.length?' More spots shows up to two per area, chosen after drive time and recent rain.':''}</p>`;
+ html+=`${key}<p class="mut">Color strips run from 5am to sunset, with dark hours faded.${rest.length?' More spots shows up to two per area, chosen after your level, drive time and recent rain.':''}</p>`;
  html+=`<h2>Live near ${cfg.home}</h2>${livecard(hn)}<button class="btn" data-rate="">Rate a session you surfed</button>`;
  $('out').innerHTML=html}
 function weekGrid(){if(!cfg.fav.length)return'';const ds=days7();
@@ -167,7 +168,7 @@ function sheet(){
  const week=days7().map(d=>[d,session(open,d,true)]);
  el.innerHTML=`<div class="in">${sheetHead(s)}
  <p class="mut">${s.area}, ${s.type} break, ${dur(r.mins)} away. </p><p class="mut">Dawn ${sun(r.dawn)}, first light ${sun(r.first)}, sunrise ${sun(r.rise)}, sunset ${sun(r.set)}</p>
- <div class="read" aria-live="polite"><div class="row">${sc(b.score)}<span><b>${verdict(b.score)}</b><small>${wd(day,{weekday:'long'})} at ${hr(b.h)}${b.dark?' (still dark)':''}${board(s,b)?`, bring the ${esc(board(s,b).name)}`:''}</small></span></div>
+ <div class="read" aria-live="polite"><div class="row">${sc(b.score)}<span><b>${verdict(b.score)}</b><small>${wd(day,{weekday:'long'})} at ${hr(b.h)}${b.dark?' (still dark)':''}${board(s,b)?`, bring the ${esc(board(s,b).name)}`:''}</small></span></div>${levelNote(s,b)}
  <dl class="stats"><div><dt>Faces</dt><dd>${range(b.face)}</dd></div><div><dt>Swell</dt><dd>${b.main.h.toFixed(1)} ft<small>${Math.round(b.main.t)}s ${compass(b.main.dir)} ${arr(b.main.dir)}</small></dd></div><div><dt>Wind</dt><dd>${Math.round(b.sp)} mph<small>${compass(b.wd)} ${arr(b.wd)}</small></dd></div><div><dt>Tide</dt><dd>${b.tide==null?'–':b.tide.toFixed(1)+' ft'}<small>${b.rising==null?'':b.rising?'Rising':'Falling'}</small></dd></div></dl></div>
  <div class="wk" role="group" aria-label="Day">${week.map(([d,x])=>`<button data-d="${d}" aria-pressed="${d===day}" aria-label="${wd(d,{weekday:'long'})}: ${x?.best?Math.round(x.best.q):'no session left'}"><small>${wd(d,{weekday:'short'})}</small><b class="r${ri(x?.best?.q||0)}">${x?.best?Math.round(x.best.q):'–'}</b></button>`).join('')}</div>
  ${b===r.hours.find(x=>x.h===r.best?.h)?`<p>${here(r)}. ${why(r.best)}</p>`:''}

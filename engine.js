@@ -30,9 +30,9 @@ S('Bolinas Jetty','Marin / Sonoma',37.9085,-122.6862,'beach',180,[165,265],[1,4.
 S('Stinson Beach','Marin / Sonoma',37.8975,-122.6431,'beach',215,[180,280],[1,4.5],[1.5,2.5,6,8],.66,{tz:9414290,note:'Sharky, with rips when it is bigger.'}),
 S('Rodeo Beach','Marin / Sonoma',37.831,-122.538,'beach',235,[195,295],[1,4.5],[1.5,2.5,7,9],.76,{tz:9414290,note:'Steep and shifty, with rocks at the south end.'}),
 S('Fort Point','San Francisco / San Mateo',37.8104,-122.4773,'point',290,[245,290],[0,3.5],[2.5,4,8,11],.72,{tz:9414290,gain:.6,heavy:6,skip:1,note:'Rocks and strong Golden Gate currents. Go only with someone who knows it.'}),
-S("Ocean Beach SF - Kelly's Cove",'San Francisco / San Mateo',37.777,-122.5126,'beach',268,[210,315],[1,4.5],[1.5,3,8,11],.84,{tz:9414290,heavy:8,note:'Strong currents and a hard paddle out.'}),
-S('Ocean Beach SF - VFW','San Francisco / San Mateo',37.761,-122.5119,'beach',268,[210,315],[1,4.5],[1.5,3,9,13],.88,{tz:9414290,heavy:8,note:'Strong currents and a hard paddle out.'}),
-S('Ocean Beach SF - Sloat','San Francisco / San Mateo',37.7331,-122.506,'beach',265,[210,315],[1,4.5],[1.5,3,9,13],.88,{tz:9414290,heavy:8,note:'Strong currents and a hard paddle out.'}),
+S("Ocean Beach SF - Kelly's Cove",'San Francisco / San Mateo',37.777,-122.5126,'beach',268,[210,315],[1,4.5],[1.5,3,9,14],.84,{tz:9414290,heavy:8,note:'Strong currents and a hard paddle out.'}),
+S('Ocean Beach SF - VFW','San Francisco / San Mateo',37.761,-122.5119,'beach',268,[210,315],[1,4.5],[2,3,12,18],.88,{tz:9414290,heavy:8,note:'Strong currents and a hard paddle out.'}),
+S('Ocean Beach SF - Sloat','San Francisco / San Mateo',37.7331,-122.506,'beach',265,[210,315],[1,4.5],[2,3,12,18],.88,{tz:9414290,heavy:8,note:'Strong currents and a hard paddle out.'}),
 S('Sharp Park','San Francisco / San Mateo',37.6363,-122.4955,'beach',265,[215,315],[1,4.5],[1.5,2.5,6,8],.62,{tz:9414131,note:'Heavy shorebreak and rips.'}),
 S('Rockaway','San Francisco / San Mateo',37.6072,-122.4975,'beach',285,[230,315],[1,4.5],[2,3,8,11],.72,{tz:9414131,heavy:7,note:'Rocks on both sides.'}),
 S('Linda Mar','San Francisco / San Mateo',37.5965,-122.5054,'beach',295,[235,320],[1,4.5],[1,2,5.5,7.5],.68,{tz:9414131,runoff:1}),
@@ -230,7 +230,11 @@ let isNew=false;try{isNew=!localStorage.surf}catch{}
 cfg.level='advanced';if(isNew){cfg.level='intermediate';cfg.boards=[];cfg.fav=[]}
 try{Object.assign(cfg,JSON.parse(localStorage.surf||'{}'))}catch{}
 // Preferred face heights: [too small, good from, good to, too big], normally and with Challenge me on.
-const LEVELS={beginner:['Beginner',[.6,1,2.5,4],[1,2,4,5.5]],intermediate:['Intermediate',[1,2,5,7],[1.8,3.5,7,9]],advanced:['Advanced',[1.2,3,6.5,9],[3,5.5,9,13]]};
+// These only decide which spots are suggested first. They never change a spot's score.
+const LEVELS={beginner:['Beginner',[.5,1,3,5],[1,2,4,6]],intermediate:['Intermediate',[1,2,6,10],[2,3.5,8,12]],advanced:['Advanced',[1,3,10,18],[3,6,15,25]]};
+function fitOf(s,b){const want=(LEVELS[cfg.level]||LEVELS.advanced)[cfg.challenge?2:1];let f=.2+.8*trap(b.face,want);
+ if(s.heavy&&b.face>s.heavy&&cfg.level!=='advanced')f*=.6;if(tooHard(s))f*=.4;return f}
+const tooBig=b=>b.face>(LEVELS[cfg.level]||LEVELS.advanced)[cfg.challenge?2:1][2];
 const tooHard=s=>cfg.level==='beginner'&&(!!s.heavy||s.type!=='beach'&&!/^Soft/.test(s.note||''));
 // These spots were split in two; carry saved choices over.
 const OLD={'PB Point / Tourmaline':['Tourmaline','PB Point'],'Huntington Pier':['Huntington Pier South','Huntington Pier North']},renamed=n=>OLD[n]?.[0]||n;
@@ -270,16 +274,13 @@ function evalHour(s,d,i){const T=tuneOf(s.name);
  if(!parts.length||sp==null||wd==null)return null;
  const face=Math.hypot(...parts.map(p=>p.f)),main=parts.reduce((a,b)=>b.f>a.f?b:a);
  const period=parts.reduce((a,p)=>a+p.t*p.f**2,0)/(face**2||1);
- const want=(LEVELS[cfg.level]||LEVELS.advanced)[cfg.challenge?2:1],hard=tooHard(s);
  // Size ratings fix how big the waves are, not how much swell the spot handles, so its limits scale along.
- const fs=trap(face/T.size,s.size),fy=trap(face,want),size=Math.min(fs,fy),big=fs<=fy?face/T.size>s.size[2]&&'spot':face>want[2]&&'you',wind=windFit(s,sp,wd);
+ const size=trap(face/T.size,s.size),big=face/T.size>s.size[2],wind=windFit(s,sp,wd);
  const miss=tide==null?0:Math.max(s.tide[0]-tide,tide-s.tide[1],0),tf=tide==null?.75:lerp(miss,0,3,1,.25);
  const per=lerp(period,6,13,.45,1);
  let score=100*size**.8*wind.f**.8*tf**(s.type==='beach'?.5:.9)*per**.5*s.q*T.score;
- if(s.heavy&&face>s.heavy&&!(cfg.challenge&&cfg.level==='advanced'))score*=.6;
- if(hard)score*=.4;
  score=Math.min(100,score);
- return{i,size,big,hard,tf:tf**(s.type==='beach'?.5:.9),per,score,face,main,period,sp,wd,wind,tide,rising:next!=null&&tide!=null?next>tide:null,miss}}
+ return{i,size,big,tf:tf**(s.type==='beach'?.5:.9),per,score,face,main,period,sp,wd,wind,tide,rising:next!=null&&tide!=null?next>tide:null,miss}}
 function board(s,b){return quiver().map(x=>({x,v:trap(b.face,x.face)+(b.wind.f>.8?(x.clean||0):0)-(x.types&&!x.types.includes(s.type)?.3:0)})).sort((a,b)=>b.v-a.v)[0]?.x}
 // Neighbouring spots within 2 km fall in the same forecast cell, so they share one download.
 const POINTS=[];
