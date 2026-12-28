@@ -80,7 +80,7 @@ function render(){
  const opts=timeOpts(day);if(!opts.includes(cfg.time))cfg.time='any';for(const d of dates)all[d]=rank(d);
  if(drawTime.last!==opts.join())drawTime(opts);
  $('days').innerHTML=dates.map((d,i)=>`<button data-d="${d}" aria-pressed="${d===day}" aria-label="${wd(d,{weekday:'long',day:'numeric'})}, ${all[d][0]?verdict(all[d][0].best.q):'no sessions'}"><small>${i?wd(d,{weekday:'short'}):'Today'}</small><b>${wd(d,{day:'numeric'})}</b><i class="r${all[d][0]?ri(all[d][0].best.q):0}"></i></button>`).join('');
- $('days').hidden=$('time').hidden=tab==='settings';$('mapnote').textContent=`Scores are for ${timeName()}. Zoom in to turn dots into scores.`;
+ $('days').hidden=$('time').hidden=tab==='settings';$('timemsg').hidden=cfg.time!=='now'||tab==='settings';$('timemsg').textContent=nowMsg||(me?'Drive times are from your current location.':'');$('mapnote').textContent=`Scores are for ${timeName()}. Zoom in to turn dots into scores.`;
  document.querySelectorAll('#time button').forEach(b=>press(b,b.dataset.t===String(cfg.time)));document.querySelectorAll('.scope button').forEach(b=>press(b,(b.dataset.s==='mine')===mine()));$('challenge').checked=cfg.challenge;$('level').value=cfg.level;$('baja').checked=cfg.baja;$('f-border').hidden=!cfg.baja;$('home').value=cfg.home;
  document.querySelectorAll('#tabs button').forEach(b=>b.dataset.tab===tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
  for(const t of ['today','map','spots','settings'])$(t).hidden=t!==tab;
@@ -141,20 +141,25 @@ $('areas').onclick=e=>{const b=e.target.closest('button');if(b){const x=$('areas
 const homeAt=()=>{const s=SPOTS.find(s=>s.name===cfg.home);return[s.lat,s.lon]};
 function drawMap(){
  if(!map){map=L.map('leaflet').setView(homeAt(),12);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:17,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);pins=L.layerGroup().addTo(map);map.on('zoomend',()=>{if(tab==='map')drawMap()});map.on('moveend',()=>{if(tab==='map'){drawView();soon()}})}
- map.invalidateSize();pins.clearLayers();
+ map.invalidateSize();pins.clearLayers();if(me&&!meDot)markMe();
  // Favorites and higher scores get a full pin; anything they would cover becomes a dot until you zoom in.
  const taken=[],close=me&&nearest()[0][0]<60?nearest().map(x=>x[1]):[],rs=SPOTS.map((s,n)=>mine()&&!cfg.fav.includes(s.name)&&!close.includes(n)?null:look(n,day,'fav')).filter(Boolean).sort((a,b)=>cfg.fav.includes(b.s.name)-cfg.fav.includes(a.s.name)||(b.best?.q??-1)-(a.best?.q??-1));
  pinned=rs;for(const r of rs){const p=map.latLngToLayerPoint([r.s.lat,r.s.lon]),full=!taken.some(t=>Math.abs(t.x-p.x)<38&&Math.abs(t.y-p.y)<38);if(full)taken.push(p);
   L.marker([r.s.lat,r.s.lon],{title:r.s.name,alt:r.s.name,zIndexOffset:full?1000:0,icon:L.divIcon({className:'pin',iconSize:full?[36,36]:[24,24],html:full?sc(r.best?.q):`<span class="dot r${ri(r.best?.q||0)}"></span>`})}).on('click',()=>show(r.n)).addTo(pins)}
  drawView()}
 // Your position is only kept while the app is open. It never changes the driving start point in Settings.
-let me=null,meDot=null,autoTried=false;
+let meDot=null,meAt=0,autoTried=false,nowMsg='';
+function setMe(c){me={lat:c.latitude,lon:c.longitude,acc:c.accuracy||0};meAt=Date.now();nowMsg='';markMe()}
+function markMe(){if(!map)return;meDot?.remove();const at=[me.lat,me.lon];meDot=L.layerGroup([L.circle(at,{radius:Math.min(me.acc,3000),weight:0,fillColor:'#2358c9',fillOpacity:.15,interactive:false}),L.circleMarker(at,{radius:8,color:'#fff',weight:3,fillColor:'#2358c9',fillOpacity:1,interactive:false})]).addTo(map)}
+// Now needs to know where you are. Without it, drive times fall back to the saved starting point.
+function locateNow(){const no=t=>{nowMsg=me?'':t;render()};if(!navigator.geolocation)return no('This browser cannot share your location, so drive times start from your saved starting point.');
+ if(!me)nowMsg='Finding your location…';
+ navigator.geolocation.getCurrentPosition(g=>{setMe(g.coords);render()},e=>no(e.code===1?'Location is turned off for this app, so drive times start from your saved starting point.':'Could not find your location, so drive times start from your saved starting point.'),{timeout:10e3,maximumAge:0})}
 function locate(tapped){const msg=t=>{$('nearmsg').textContent=t};if(tapped)msg('');
  if(!navigator.geolocation){if(tapped)msg('This browser cannot share your location.');return}
  if(tapped)$('here').classList.add('busy');
- navigator.geolocation.getCurrentPosition(g=>{$('here').classList.remove('busy');const{latitude:lat,longitude:lon,accuracy:acc}=g.coords;me={lat,lon};
-  meDot?.remove();meDot=L.layerGroup([L.circle([lat,lon],{radius:Math.min(acc||0,3000),weight:0,fillColor:'#2358c9',fillOpacity:.15,interactive:false}),L.circleMarker([lat,lon],{radius:8,color:'#fff',weight:3,fillColor:'#2358c9',fillOpacity:1,interactive:false})]).addTo(map);
-  const close=nearest();drawMap();
+ navigator.geolocation.getCurrentPosition(g=>{$('here').classList.remove('busy');const{latitude:lat,longitude:lon}=g.coords;setMe(g.coords);
+  const close=nearest();render();
   if(close[0][0]<60)map.fitBounds(L.latLngBounds([[lat,lon],...close.map(x=>[SPOTS[x[1]].lat,SPOTS[x[1]].lon])]),{padding:[45,45],maxZoom:14});},e=>{$('here').classList.remove('busy');if(tapped)msg(e.code===1?'Location is turned off for this app. On iPhone, allow it in Settings > Privacy & Security > Location Services > Safari Websites.':'Could not find your location. Try again with a clearer view of the sky.')},{enableHighAccuracy:true,timeout:10e3,maximumAge:60e3})}
 const nearest=()=>SPOTS.map((s,n)=>[Math.hypot((s.lat-me.lat)*69,(s.lon-me.lon)*69.17*Math.cos(me.lat*D)),n]).filter(x=>!SPOTS[x[1]].skip).sort((a,b)=>a[0]-b[0]).slice(0,4);
 const miles=s=>Math.hypot((s.lat-me.lat)*69,(s.lon-me.lon)*69.17*Math.cos(me.lat*D));
@@ -284,7 +289,7 @@ const fill=()=>document.querySelectorAll('[data-k]').forEach(e=>e.value=cfg[e.da
 const changed=()=>{save();render()};
 $('fields').onchange=e=>{const v=parseFloat(e.target.value);if(Number.isFinite(v)){cfg[e.target.dataset.k]=v;changed()}else fill()};
 $('tabs').onclick=e=>{const b=e.target.closest('button');if(b){tab=b.dataset.tab;render();scrollTo(0,0)}};
-$('time').onclick=e=>{const b=e.target.closest('button');if(b){const t=b.dataset.t;cfg.time=isNaN(t)?t:+t;changed()}};
+$('time').onclick=e=>{const b=e.target.closest('button');if(b){const t=b.dataset.t;cfg.time=isNaN(t)?t:+t;if(t==='now')locateNow();changed()}};
 $('level').innerHTML=LEVELOPTS;$('level').onchange=e=>{cfg.level=e.target.value;changed()};
 for(const k of ['challenge','baja'])$(k).onchange=e=>{cfg[k]=e.target.checked;changed()};
 for(const x of document.querySelectorAll('.scope'))x.onclick=e=>{const b=e.target.closest('button');if(b){cfg.scope=b.dataset.s;changed()}};
@@ -383,10 +388,12 @@ $('sheet').onclick=e=>{if(e.target===$('sheet'))return $('sheet').close();const 
  else if(b.dataset.a==='fav')toggleFav(n)
  else if(b.dataset.a==='home')setHome(n)};
 $('loc').onclick=()=>navigator.geolocation.getCurrentPosition(p=>{cfg.lat=+p.coords.latitude.toFixed(3);cfg.lon=+p.coords.longitude.toFixed(3);fill();changed()},()=>{$('status').textContent='Location is unavailable. Enter your latitude and longitude instead.'});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)render()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){moved();render()}});
+// Check again after a few minutes, but only once you have allowed it.
+function moved(){if(cfg.time==='now'&&me&&Date.now()-meAt>4*60e3)locateNow()}
 setInterval(ensure,60e3);
 // Now moves on with the clock.
-setInterval(()=>{if(!document.hidden&&!document.querySelector('dialog[open]'))render()},5*60e3);
+setInterval(()=>{if(!document.hidden&&!document.querySelector('dialog[open]')){moved();render()}},5*60e3);
 addEventListener('online',()=>{for(const a in failed)delete failed[a];ensure()});
 const firstData=()=>{if(firstData.done||!data)return;firstData.done=1;if(link?.get('spot')&&openLink())return;if(!cfg.setup)setup()};
 (async()=>{try{const c=await caches.match('./forecast.json');if(c){const raw=await c.json();if(raw.key===LISTKEY){for(const a in raw.at)if(Date.now()-raw.at[a]>3*864e5)delete raw.at[a];store=raw;use();if(data&&!$('status').textContent)$('status').textContent=stamp();firstData()}}}catch{}if(!inflight.size)ensure()})();

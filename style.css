@@ -73,3 +73,4 @@ table{border-collapse:collapse;width:100%;font-size:.84rem;font-variant-numeric:
 #map #leaflet{height:42dvh;min-height:270px}#viewcount{margin-top:14px}#nearmsg:empty{display:none}
 
 #time{margin:0 -16px 12px}#time[hidden]{display:none}
+#timemsg{margin:-4px 0 12px}

@@ -250,8 +250,11 @@ const trap=(x,[a,b,c,d])=>x<=a||x>=d?0:x<b?(x-a)/(b-a):x<=c?1:(d-x)/(d-c);
 const compass=d=>['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'][Math.round(d/22.5)%16];
 const hr=h=>{h=((Math.round(h*12)/12)%24+24)%24;const m=Math.round(h%1*60),H=Math.floor(h);return (H%12||12)+(m?':'+String(m).padStart(2,'0'):'')+(H<12?'am':'pm')};
 const dur=m=>m<60?m+' min':Math.floor(m/60)+'h'+(m%60?' '+m%60+'m':'');
-function drive(s){const a=Math.sin((s.lat-cfg.lat)*D/2)**2+Math.cos(s.lat*D)*Math.cos(cfg.lat*D)*Math.sin((s.lon-cfg.lon)*D/2)**2;
- const road=2*3959*Math.asin(Math.sqrt(a))*1.25;return Math.round((5+road/(28+Math.min(32,road*.8))*60+(s.baja?+cfg.border:0))/5)*5}
+// Now counts from where you are once that is known; every other time counts from the starting point in Settings.
+let me=null;
+const inBaja=p=>p.lat<32.534+(p.lon+117.124)*.0765;
+function drive(s){const p=cfg.time==='now'&&me||cfg,a=Math.sin((s.lat-p.lat)*D/2)**2+Math.cos(s.lat*D)*Math.cos(p.lat*D)*Math.sin((s.lon-p.lon)*D/2)**2;
+ const road=2*3959*Math.asin(Math.sqrt(a))*1.25;return Math.round((5+road/(28+Math.min(32,road*.8))*60+(!!s.baja!==(p!==cfg&&inBaja(p))?+cfg.border:0))/5)*5}
 // Komar-Gaughan breaking height: swell height (ft) + period (s) -> approximate face (ft)
 const breaker=(h,t)=>.39*9.81**.2*(t*(h*.3048)**2)**.4/.3048;
 function windowFit(dir,[a,b]){const c=(a+b)/2,over=adiff(dir,c)-(b-a)/2;return lerp(over,0,35,1,.1)}
