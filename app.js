@@ -4,7 +4,12 @@ const TZ='America/Los_Angeles';
 const nowLA=(when=new Date())=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(when).map(x=>[x.type,x.value]));return{date:`${p.year}-${p.month}-${p.day}`,h:+p.hour+p.minute/60}};
 const wd=(d,o)=>new Date(d+'T12:00Z').toLocaleDateString('en-US',{timeZone:'UTC',...o});
 const isWE=d=>[0,6].includes(new Date(d+'T12:00Z').getUTCDay());
-const inTime=h=>({any:true,am:h<=8,mid:h>=9&&h<=14,pm:h>=15})[cfg.time];
+// cfg.time is 'any' (best two hours of the day), 'now' (starting when you could get there) or an hour number.
+const inTime=h=>typeof cfg.time!=='number'||h===cfg.time;
+const BLEND=['score','face','period','sp','tide','size','tf','per','miss'];
+// Conditions between two forecast hours.
+function blend(hours,t){const i=hours.findIndex(h=>h.h===Math.floor(t)),a=hours[i],b=hours[i+1],f=t%1;if(!a)return hours.at(-1);
+ const o={...(b&&f>=.5?b:a)};if(b)for(const k of BLEND)if(a[k]!=null&&b[k]!=null)o[k]=a[k]+(b[k]-a[k])*f;return o}
 // Hours between the sun reaching a given angle below the horizon and sunrise: 6 degrees is first light, 12 is dawn.
 function beforeRise(date,lat,deg){const doy=(Date.parse(date)-Date.parse(date.slice(0,4)+'-01-01'))/864e5+1,dec=-23.44*Math.cos(2*Math.PI*(doy+10)/365.25)*D;
  const H=a=>Math.acos((Math.sin(-a*D)-Math.sin(lat*D)*Math.sin(dec))/(Math.cos(lat*D)*Math.cos(dec)))/D/15;return H(deg)-H(.833)}
@@ -16,7 +21,10 @@ function session(n,date,free){
  const toH=x=>+x.slice(11,13)+x.slice(14,16)/60,rise=toH(d.w.daily.sunrise[k]),set=toH(d.w.daily.sunset[k]),first=rise-beforeRise(date,s.lat,6),dawn=rise-beforeRise(date,s.lat,12),hours=[];
  d.m.hourly.time.forEach((t,i)=>{if(t.slice(0,10)!==date)return;const h=+t.slice(11,13);if(h<5||h>=set)return;const e=evalHour(s,d,i);if(e)hours.push({...e,h,dark:h<dawn-1/12})});
  let best=null;
- for(let j=0;j+1<hours.length;j++){const a=hours[j],b=hours[j+1];
+ const atNow=free!==true&&cfg.time==='now'&&date===now.date;
+ if(atNow){const go=now.h+mins/60,t=Math.ceil(Math.max(go,dawn,hours[0]?.h??0)*12-1e-6)/12;
+  if(hours.length&&t+1.5<=set){const a=blend(hours,t);best={...a,h:t,now:t-go<.1,q:(a.score+blend(hours,t+1).score)/2}}}
+ else for(let j=0;j+1<hours.length;j++){const a=hours[j],b=hours[j+1];
   if(b.h!==a.h+1||a.dark||b.h+.5>set||(date===now.date&&a.h<now.h+(free?-1:mins/60)))continue;
   if(!free&&a.h-mins/60<cfg.leave||free!==true&&!inTime(a.h))continue;
   const q=(a.score+b.score)/2;if(!best||q>best.q)best={...a,q}}
@@ -28,6 +36,10 @@ const stub=n=>({s:SPOTS[n],n,hours:[],mins:drive(SPOTS[n]),best:null,wait:true})
 const look=(n,date,free)=>data[n]?session(n,date,free):stub(n);
 const homeN=()=>SPOTS.findIndex(s=>s.name===cfg.home);
 const refN=()=>data[homeN()]?homeN():data.findIndex(Boolean);
+// Hours that still have daylight and have not passed, judged at the home break.
+function timeOpts(date){const r=session(refN(),date,true),now=nowLA(),today=date===now.date,hs=(r?.hours||[]).filter(h=>!h.dark&&h.h+1.5<=r.set&&(!today||h.h>now.h)).map(h=>h.h);
+ return['any',...(r&&today&&now.h+1.5<=r.set?['now']:[]),...hs]}
+const timeName=()=>cfg.time==='any'?'the best two hours of the day':cfg.time==='now'?'the two hours from when you could get there':`${span2(cfg.time)}`;
 const days7=()=>data[refN()].w.daily.time.filter(d=>d>=nowLA().date).slice(0,7);
 // My spots is the default once there is more than the home break to choose from, until the user picks a side.
 const mine=()=>(cfg.scope||(cfg.fav.length>1?'mine':'all'))==='mine';
@@ -63,16 +75,19 @@ const warns=r=>{const w=[],s=r.s;if(s.note)w.push(s.note);if(s.heavy&&r.best?.fa
 const press=(el,on)=>el.setAttribute('aria-pressed',on);
 function render(){
  if(!data)return ensure();
- const dates=days7(),all={};for(const d of dates)all[d]=rank(d);
+ const dates=days7(),all={};
  if(!dates.includes(day))day=session(refN(),dates[0],true)?.best||!dates[1]?dates[0]:dates[1];
+ const opts=timeOpts(day);if(!opts.includes(cfg.time))cfg.time='any';for(const d of dates)all[d]=rank(d);
+ if(drawTime.last!==opts.join())drawTime(opts);
  $('days').innerHTML=dates.map((d,i)=>`<button data-d="${d}" aria-pressed="${d===day}" aria-label="${wd(d,{weekday:'long',day:'numeric'})}, ${all[d][0]?verdict(all[d][0].best.q):'no sessions'}"><small>${i?wd(d,{weekday:'short'}):'Today'}</small><b>${wd(d,{day:'numeric'})}</b><i class="r${all[d][0]?ri(all[d][0].best.q):0}"></i></button>`).join('');
- $('days').hidden=tab==='settings';
- document.querySelectorAll('#time button').forEach(b=>press(b,b.dataset.t===cfg.time));document.querySelectorAll('.scope button').forEach(b=>press(b,(b.dataset.s==='mine')===mine()));$('challenge').checked=cfg.challenge;$('level').value=cfg.level;$('baja').checked=cfg.baja;$('f-border').hidden=!cfg.baja;$('home').value=cfg.home;
+ $('days').hidden=$('time').hidden=tab==='settings';$('mapnote').textContent=`Scores are for ${timeName()}. Zoom in to turn dots into scores.`;
+ document.querySelectorAll('#time button').forEach(b=>press(b,b.dataset.t===String(cfg.time)));document.querySelectorAll('.scope button').forEach(b=>press(b,(b.dataset.s==='mine')===mine()));$('challenge').checked=cfg.challenge;$('level').value=cfg.level;$('baja').checked=cfg.baja;$('f-border').hidden=!cfg.baja;$('home').value=cfg.home;
  document.querySelectorAll('#tabs button').forEach(b=>b.dataset.tab===tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
  for(const t of ['today','map','spots','settings'])$(t).hidden=t!==tab;
  if(tab==='today')today(all[day]);if(tab==='map'){drawMap();autoLocate()}if(tab==='spots')list();if(tab==='settings')logList();
  if(open!=null)sheet();
  ensure()}
+function drawTime(opts){drawTime.last=opts.join();$('time').innerHTML=opts.map(o=>`<button data-t="${o}">${o==='any'?'Best time':o==='now'?'Now':hr(o)}</button>`).join('')}
 function today(rs){
  const hn=homeN(),r=rs[0];let html='';
  if(!r&&!data[hn])html=`<p class="empty">${failed[SPOTS[hn].area]?`The forecast for ${cfg.home} did not load. Trying again shortly.`:`Loading the forecast for ${cfg.home}…`}</p>`;
@@ -80,9 +95,9 @@ function today(rs){
  else{const b=r.best,bd=board(r.s,b);
  html=`<article class="hero" data-n="${r.n}"><div class="eyebrow"><div><h1>${r.s.name}</h1><p class="when">${b.q<22?'Rest day. Least bad, ':''}${span2(b.h)}</p>${b.h<r.first?`<small>First light ${sun(r.first)}</small>`:''}</div><div>${sc(b.q)}<div class="lab">${verdict(b.q)}</div></div></div>
  <p>${cfg.fav.includes(r.s.name)?`<b>${here(r)}.</b> `:''}${why(b)}</p>${levelNote(r.s,b)}
- <div class="hbars" aria-hidden="true">${r.hours.map((h,i)=>`<div class="${h.h===b.h||h.h===b.h+1?'on':h.dark?'dk':''}"><span><i style="height:${Math.max(4,h.score)}%"></i></span>${h.h===b.h||(h.h-b.h)%2===0?hr(h.h).slice(0,-1):'&nbsp;'}</div>`).join('')}</div>
+ <div class="hbars" aria-hidden="true">${r.hours.map((h,i)=>`<div class="${h.h>=Math.floor(b.h)&&h.h<b.h+1.99?'on':h.dark?'dk':''}"><span><i style="height:${Math.max(4,h.score)}%"></i></span>${(h.h-Math.floor(b.h))%2===0?hr(h.h).slice(0,-1):'&nbsp;'}</div>`).join('')}</div>
  <dl class="stats"><div><dt>Faces</dt><dd>${range(b.face)}<small>${Math.round(b.main.t)}s ${compass(b.main.dir)} ${arr(b.main.dir)}</small></dd></div><div><dt>Wind</dt><dd>${Math.round(b.sp)} mph ${arr(b.wd)}<small>${compass(b.wd)}, ${b.wind.t}</small></dd></div><div><dt>Tide</dt><dd>${b.tide==null?'–':b.tide.toFixed(1)+' ft'}<small>${b.rising==null?'':b.rising?'Rising':'Falling'}</small></dd></div></dl>
- <div class="plan"><div><small>Leave by</small><b>${hr(b.h-r.mins/60)}</b><small>${dur(r.mins)}${r.s.baja?' with border':' drive'}</small></div>${bd?`<div><small>Bring</small><b>${esc(bd.name)}</b></div>`:''}</div>
+ <div class="plan"><div><small>${b.now?'Leave':'Leave by'}</small><b>${b.now?'Now':hr(b.h-r.mins/60)}</b><small>${dur(r.mins)}${r.s.baja?' with border':' drive'}</small></div>${bd?`<div><small>Bring</small><b>${esc(bd.name)}</b></div>`:''}</div>
  ${warns(r)}<button class="more">See the full day</button></article>`}
  // Favorites always show, even past the drive limit, because the user chose them.
  const byScore=(a,b)=>(b.best?.q??-1)-(a.best?.q??-1),favs=SPOTS.map((x,n)=>cfg.fav.includes(x.name)?look(n,day,'fav'):null).filter(Boolean).sort(byScore);
@@ -98,13 +113,13 @@ function today(rs){
  html+=`<h2>Live near ${cfg.home}</h2>${livecard(hn)}<button class="btn" data-rate="">Rate a session you surfed</button>`;
  $('out').innerHTML=html}
 function weekGrid(){if(!cfg.fav.length)return'';const ds=days7();
- return`<h2>My spots this week</h2><div class="week"><table><thead><tr><th scope="col">Spot</th>${ds.map(d=>`<th scope="col">${wd(d,{weekday:'short'}).slice(0,2)}</th>`).join('')}</tr></thead><tbody>${SPOTS.map((x,n)=>[x,n]).filter(([x])=>cfg.fav.includes(x.name)).map(([x,n])=>`<tr><th scope="row">${x.name}</th>${ds.map(d=>{const q=session(n,d,true)?.best?.q;return`<td><button data-n="${n}" data-day="${d}" class="r${ri(q||0)}" aria-label="${x.name}, ${wd(d,{weekday:'long'})}: ${q==null?'no session left':Math.round(q)}">${q==null?'–':Math.round(q)}</button></td>`}).join('')}</tr>`).join('')}</tbody></table></div>`}
+ return`<h2>My spots this week${typeof cfg.time==='number'?`, ${span2(cfg.time)}`:''}</h2><div class="week"><table><thead><tr><th scope="col">Spot</th>${ds.map(d=>`<th scope="col">${wd(d,{weekday:'short'}).slice(0,2)}</th>`).join('')}</tr></thead><tbody>${SPOTS.map((x,n)=>[x,n]).filter(([x])=>cfg.fav.includes(x.name)).map(([x,n])=>`<tr><th scope="row">${x.name}</th>${ds.map(d=>{const q=session(n,d,'fav')?.best?.q;return`<td><button data-n="${n}" data-day="${d}" class="r${ri(q||0)}" aria-label="${x.name}, ${wd(d,{weekday:'long'})}: ${q==null?'no session left':Math.round(q)}">${q==null?'–':Math.round(q)}</button></td>`}).join('')}</tr>`).join('')}</tbody></table></div>`}
 function livecard(n){if(!data[n])return'<p class="live mut">Loading live readings…</p>';const{wave:w,wind:v}=data[n].live;if(!w&&!v)return`<p class="live mut">${liveTxt(n)}</p>`;
  const p=w?Math.round((w.ratio-1)*100):0;
  return`<div class="live"><dl class="stats">${w?`<div><dt>${w.name} buoy</dt><dd>${w.ft.toFixed(1)} ft${w.s?` at ${Math.round(w.s)}s`:''}<small>${w.dir!=null?`${compass(w.dir)} ${arr(w.dir)} `:''}${clock(w.t)}</small></dd></div>`:''}${v?`<div><dt>${v.name} wind</dt><dd>${v.mph<1?'Calm':`${Math.round(v.mph)} mph`}<small>${compass(v.dir)} ${arr(v.dir)} ${clock(v.t)}</small></dd></div>`:''}</dl>
  ${w?`<p class="mut">Forecast said ${w.mod.toFixed(1)} ft, so ${Math.abs(p)<5?'it is on track':`near-term swell is adjusted ${p>0?'up':'down'} ${Math.abs(p)}%`}.</p>`:''}</div>`}
 const STAR='<svg viewBox="0 0 24 24"><path d="m12 3 2.7 5.800 6.300.8-4.600 4.400 1.200 6.300L12 17.200 6.400 20.300 7.600 14 3 9.600l6.300-.8Z"/></svg>';
-const item=r=>{const f=cfg.fav.includes(r.s.name),home=r.s.name===cfg.home;return`<div class="item"><button class="go" data-n="${r.n}">${sc(r.best?.q)}<span><b>${r.s.name}<em>${r.best?hr(r.best.h):''}</em></b><small>${r.best?`${range(r.best.face)}, ${wind(r.best)}<br>`:r.wait?`${failed[r.s.area]?'Forecast did not load':'Loading forecast…'}<br>`:cfg.time==='any'?'No daylight left. ':'Nothing at that time. '}${f&&r.best?`${here(r)}, `:''}${r.mi!=null?`${r.mi<10?r.mi.toFixed(1):Math.round(r.mi)} mi from you`:dur(r.mins)}${home?', home':''}</small>${strip(r)}</span></button><button class="st" data-star="${r.s.name}" aria-pressed="${f}" aria-label="${f?'Remove':'Add'} ${r.s.name} ${f?'from':'to'} my spots">${STAR}</button></div>`};
+const item=r=>{const f=cfg.fav.includes(r.s.name),home=r.s.name===cfg.home;return`<div class="item"><button class="go" data-n="${r.n}">${sc(r.best?.q)}<span><b>${r.s.name}<em>${r.best?hr(r.best.h):''}</em></b><small>${r.best?`${range(r.best.face)}, ${wind(r.best)}<br>`:r.wait?`${failed[r.s.area]?'Forecast did not load':'Loading forecast…'}<br>`:cfg.time==='any'?'No daylight left. ':cfg.time==='now'?'Too far to reach before dark. ':'Nothing at that time. '}${f&&r.best?`${here(r)}, `:''}${r.mi!=null?`${r.mi<10?r.mi.toFixed(1):Math.round(r.mi)} mi from you`:dur(r.mins)}${home?', home':''}</small>${strip(r)}</span></button><button class="st" data-star="${r.s.name}" aria-pressed="${f}" aria-label="${f?'Remove':'Add'} ${r.s.name} ${f?'from':'to'} my spots">${STAR}</button></div>`};
 const norm=x=>x.toLowerCase().replace(/[^a-z0-9]/g,'');
 const esc=x=>String(x).replace(/[&<>"']/g,m=>`&#${m.charCodeAt(0)};`);
 // Every typed word must start a word in the spot's name, area or nicknames. Three letters or more can also match run together, like "tstreet".
@@ -117,7 +132,7 @@ let soonT;const soon=()=>{clearTimeout(soonT);soonT=setTimeout(ensure,400)};
 const peek=new IntersectionObserver(es=>{for(const e of es){const a=e.target.dataset.load;if(e.isIntersecting)viewed.add(a);else if(!store.at[a])viewed.delete(a)}soon()});
 function list(){const q=norm($('search').value)?$('search').value:'',all=areasNear();
  $('areas').hidden=!!q;$('areas').innerHTML=['',...all].map(a=>`<button data-area="${a}" aria-pressed="${a===area}">${a||'All areas'}</button>`).join('');
- const rows=SPOTS.map((s,n)=>[s,n]).filter(([s])=>q?hit(s,q):!area||s.area===area).map(([,n])=>look(n,day,true)).filter(Boolean);
+ const rows=SPOTS.map((s,n)=>[s,n]).filter(([s])=>q?hit(s,q):!area||s.area===area).map(([,n])=>look(n,day,'fav')).filter(Boolean);
  const fav=area||q?[]:rows.filter(r=>cfg.fav.includes(r.s.name)),shown=all.filter(a=>rows.some(r=>r.s.area===a));
  peek.disconnect();
  $('list').innerHTML=(fav.length?'<h2>My spots</h2><div class="group">'+fav.map(item).join('')+'</div>':'')+shown.map(a=>`<h2>${a}</h2><div class="group" data-load="${a}">`+rows.filter(r=>r.s.area===a).map(item).join('')+'</div>').join('')||'<p class="empty">No spots match that search. Try a town, like Encinitas, or part of the name.</p>';
@@ -128,7 +143,7 @@ function drawMap(){
  if(!map){map=L.map('leaflet').setView(homeAt(),12);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:17,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);pins=L.layerGroup().addTo(map);map.on('zoomend',()=>{if(tab==='map')drawMap()});map.on('moveend',()=>{if(tab==='map'){drawView();soon()}})}
  map.invalidateSize();pins.clearLayers();
  // Favorites and higher scores get a full pin; anything they would cover becomes a dot until you zoom in.
- const taken=[],close=me&&nearest()[0][0]<60?nearest().map(x=>x[1]):[],rs=SPOTS.map((s,n)=>mine()&&!cfg.fav.includes(s.name)&&!close.includes(n)?null:look(n,day,true)).filter(Boolean).sort((a,b)=>cfg.fav.includes(b.s.name)-cfg.fav.includes(a.s.name)||(b.best?.q??-1)-(a.best?.q??-1));
+ const taken=[],close=me&&nearest()[0][0]<60?nearest().map(x=>x[1]):[],rs=SPOTS.map((s,n)=>mine()&&!cfg.fav.includes(s.name)&&!close.includes(n)?null:look(n,day,'fav')).filter(Boolean).sort((a,b)=>cfg.fav.includes(b.s.name)-cfg.fav.includes(a.s.name)||(b.best?.q??-1)-(a.best?.q??-1));
  pinned=rs;for(const r of rs){const p=map.latLngToLayerPoint([r.s.lat,r.s.lon]),full=!taken.some(t=>Math.abs(t.x-p.x)<38&&Math.abs(t.y-p.y)<38);if(full)taken.push(p);
   L.marker([r.s.lat,r.s.lon],{title:r.s.name,alt:r.s.name,zIndexOffset:full?1000:0,icon:L.divIcon({className:'pin',iconSize:full?[36,36]:[24,24],html:full?sc(r.best?.q):`<span class="dot r${ri(r.best?.q||0)}"></span>`})}).on('click',()=>show(r.n)).addTo(pins)}
  drawView()}
@@ -153,25 +168,25 @@ $('here').onclick=()=>locate(true);
 $('near').onclick=e=>{const st=e.target.closest('[data-star]');if(st)return toggleFav(st.dataset.star);const b=e.target.closest('[data-n]');if(b)show(+b.dataset.n)};
 // Locate on opening the map only if permission was already given, so nobody gets a surprise prompt.
 function autoLocate(){if(autoTried)return;autoTried=true;navigator.permissions?.query({name:'geolocation'}).then(p=>{if(p.state==='granted')locate(false)}).catch(()=>{})}
-let dayBefore=null;
-function show(n,d){if(open==null)dayBefore=day;if(d)day=d;open=n;selH=null;sheet();if(!$('sheet').open)$('sheet').showModal();$('sheet').scrollTop=0;ensure()}
+let dayBefore=null,timeBefore='any';
+function show(n,d){if(open==null){dayBefore=day;timeBefore=cfg.time}if(d)day=d;open=n;selH=null;sheet();if(!$('sheet').open)$('sheet').showModal();$('sheet').scrollTop=0;ensure()}
 const sheetHead=s=>`<div class="head"><h2 id="sheetname" tabindex="-1" autofocus>${s.name}</h2><button class="ico" data-a="fav" aria-pressed="${cfg.fav.includes(s.name)}" aria-label="Favorite">${STAR}</button><button class="ico" data-a="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>`;
 function sheet(){
  const el=$('sheet'),x=SPOTS[open];
  if(!data[open]){const bad=failed[x.area];el.innerHTML=`<div class="in">${sheetHead(x)}<p class="mut">${x.area}, ${x.type} break, ${dur(drive(x))} away.</p><p class="empty" role="status">${bad?'The forecast did not load. Check your connection.':'Loading the forecast…'}</p>${bad?'<button class="btn" data-a="retry">Try again</button>':''}</div>`;return}
  const r=session(open,day,true);if(!r){el.close();return}
- const s=r.s,hs=r.hours;if(!hs.some(h=>h.h===selH))selH=r.best?.h??hs.at(-1).h;
+ const s=r.s,hs=r.hours;if(!hs.some(h=>h.h===selH)){const x=session(open,day,'fav')?.best?.h;selH=x!=null&&hs.some(h=>h.h===Math.round(x))?Math.round(x):r.best?.h??hs.at(-1).h}
  const b=hs.find(h=>h.h===selH),mx=Math.max(4,...hs.map(h=>h.face));
  const plot=(t,note,v,m,c)=>`<div class="chart"><h3>${t}<small>${note}</small></h3><div class="plot">${hs.map(h=>`<button data-h="${h.h}" class="${h.h===selH?'sel':h.dark?'dk':''}" aria-label="${hr(h.h)}${h.dark?', dark':''}, ${t}: ${v(h).toFixed(0)}"><i class="${c(h)}" style="height:${Math.max(3,v(h)/m*100)}%"></i></button>`).join('')}</div>${axis}</div>`;
  const axis=`<div class="ax" aria-hidden="true">${hs.map((h,i)=>`<span>${i%2?'':hr(h.h).slice(0,-1)}</span>`).join('')}</div>`;
  const td=hs.filter(h=>h.tide!=null),lo=Math.min(-1,...td.map(h=>h.tide)),hi=Math.max(6,...td.map(h=>h.tide)),y=t=>(hi-t)/(hi-lo)*100;
- const week=days7().map(d=>[d,session(open,d,true)]);
+ const week=days7().map(d=>[d,session(open,d,'fav')]);
  el.innerHTML=`<div class="in">${sheetHead(s)}
  <p class="mut">${s.area}, ${s.type} break, ${dur(r.mins)} away. </p><p class="mut">Dawn ${sun(r.dawn)}, first light ${sun(r.first)}, sunrise ${sun(r.rise)}, sunset ${sun(r.set)}</p>
  <div class="read" aria-live="polite"><div class="row">${sc(b.score)}<span><b>${verdict(b.score)}</b><small>${wd(day,{weekday:'long'})} at ${hr(b.h)}${b.dark?' (still dark)':''}${board(s,b)?`, bring the ${esc(board(s,b).name)}`:''}</small></span></div>${levelNote(s,b)}
  <dl class="stats"><div><dt>Faces</dt><dd>${range(b.face)}</dd></div><div><dt>Swell</dt><dd>${b.main.h.toFixed(1)} ft<small>${Math.round(b.main.t)}s ${compass(b.main.dir)} ${arr(b.main.dir)}</small></dd></div><div><dt>Wind</dt><dd>${Math.round(b.sp)} mph<small>${compass(b.wd)} ${arr(b.wd)}</small></dd></div><div><dt>Tide</dt><dd>${b.tide==null?'–':b.tide.toFixed(1)+' ft'}<small>${b.rising==null?'':b.rising?'Rising':'Falling'}</small></dd></div></dl></div>
  <div class="wk" role="group" aria-label="Day">${week.map(([d,x])=>`<button data-d="${d}" aria-pressed="${d===day}" aria-label="${wd(d,{weekday:'long'})}: ${x?.best?Math.round(x.best.q):'no session left'}"><small>${wd(d,{weekday:'short'})}</small><b class="r${ri(x?.best?.q||0)}">${x?.best?Math.round(x.best.q):'–'}</b></button>`).join('')}</div>
- ${b===r.hours.find(x=>x.h===r.best?.h)?`<p>${here(r)}. ${why(r.best)}</p>`:''}
+ <p>${b.h===r.best?.h?`${here(r)}. `:''}${why({...b,q:b.score})}</p>${r.best&&b.h!==r.best.h?`<p class="mut">Best two hours this day: ${span2(r.best.h)}, scoring ${Math.round(r.best.q)}.</p>`:''}
  ${plot('Session score','Tap an hour',h=>h.score,100,h=>'r'+ri(h.score))}${plot('Face height',`Peak ${range(mx===4?Math.max(...hs.map(h=>h.face)):mx)}`,h=>h.face,mx,()=>'f')}
  ${td.length===hs.length?`<div class="chart"><h3>Tide<small>Shaded: best here, ${s.tide[0]} to ${s.tide[1]} ft</small></h3><div class="plot tide"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><rect x="0" width="100" y="${y(s.tide[1])}" height="${y(s.tide[0])-y(s.tide[1])}"/><path d="M${hs.map((h,i)=>`${(i+.5)/hs.length*100} ${y(h.tide)}`).join('L')}"/></svg>${hs.map(h=>`<button data-h="${h.h}" class="${h.h===selH?'sel':''}" aria-label="${hr(h.h)}, tide ${h.tide.toFixed(1)} ft"></button>`).join('')}</div>${axis}</div>`:'<p class="mut">Tide data is unavailable right now.</p>'}
  ${warns(r)}${tuneTxt(s.name)?`<p class="mut">${tuneTxt(s.name)}</p>`:''}<button class="btn" data-a="rate">Rate a session here</button><h2>Live readings</h2>${livecard(open)}
@@ -269,7 +284,7 @@ const fill=()=>document.querySelectorAll('[data-k]').forEach(e=>e.value=cfg[e.da
 const changed=()=>{save();render()};
 $('fields').onchange=e=>{const v=parseFloat(e.target.value);if(Number.isFinite(v)){cfg[e.target.dataset.k]=v;changed()}else fill()};
 $('tabs').onclick=e=>{const b=e.target.closest('button');if(b){tab=b.dataset.tab;render();scrollTo(0,0)}};
-$('time').onclick=e=>{const b=e.target.closest('button');if(b){cfg.time=b.dataset.t;changed()}};
+$('time').onclick=e=>{const b=e.target.closest('button');if(b){const t=b.dataset.t;cfg.time=isNaN(t)?t:+t;changed()}};
 $('level').innerHTML=LEVELOPTS;$('level').onchange=e=>{cfg.level=e.target.value;changed()};
 for(const k of ['challenge','baja'])$(k).onchange=e=>{cfg[k]=e.target.checked;changed()};
 for(const x of document.querySelectorAll('.scope'))x.onclick=e=>{const b=e.target.closest('button');if(b){cfg.scope=b.dataset.s;changed()}};
@@ -358,7 +373,7 @@ function toggleFav(n){cfg.fav=cfg.fav.includes(n)?cfg.fav.filter(x=>x!==n):[...c
 $('search').oninput=()=>data&&list();
 $('search').onkeydown=e=>{if(e.key==='Enter')e.target.blur()};
 $('find').onclick=()=>{tab='spots';area='';$('search').value='';render();scrollTo(0,0);$('search').focus()};
-$('sheet').onclose=()=>{open=null;if(dayBefore)day=dayBefore;dayBefore=null;render()};
+$('sheet').onclose=()=>{open=null;if(dayBefore){day=dayBefore;cfg.time=timeBefore}dayBefore=null;render()};
 $('sheet').onclick=e=>{if(e.target===$('sheet'))return $('sheet').close();const b=e.target.closest('button');if(!b)return;const n=SPOTS[open].name;
  if(b.dataset.h){const i=[...$('sheet').querySelectorAll('[data-h]')].indexOf(b),t=$('sheet').querySelector('details').open;selH=+b.dataset.h;sheet();$('sheet').querySelector('details').open=t;$('sheet').querySelectorAll('[data-h]')[i].focus({preventScroll:true})}else if(b.dataset.d){day=b.dataset.d;selH=null;render();$('sheet').scrollTop=0}
  else if(b.dataset.a==='rate')openRate(n);
@@ -370,6 +385,8 @@ $('sheet').onclick=e=>{if(e.target===$('sheet'))return $('sheet').close();const 
 $('loc').onclick=()=>navigator.geolocation.getCurrentPosition(p=>{cfg.lat=+p.coords.latitude.toFixed(3);cfg.lon=+p.coords.longitude.toFixed(3);fill();changed()},()=>{$('status').textContent='Location is unavailable. Enter your latitude and longitude instead.'});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)render()});
 setInterval(ensure,60e3);
+// Now moves on with the clock.
+setInterval(()=>{if(!document.hidden&&!document.querySelector('dialog[open]'))render()},5*60e3);
 addEventListener('online',()=>{for(const a in failed)delete failed[a];ensure()});
 const firstData=()=>{if(firstData.done||!data)return;firstData.done=1;if(link?.get('spot')&&openLink())return;if(!cfg.setup)setup()};
 (async()=>{try{const c=await caches.match('./forecast.json');if(c){const raw=await c.json();if(raw.key===LISTKEY){for(const a in raw.at)if(Date.now()-raw.at[a]>3*864e5)delete raw.at[a];store=raw;use();if(data&&!$('status').textContent)$('status').textContent=stamp();firstData()}}}catch{}if(!inflight.size)ensure()})();
