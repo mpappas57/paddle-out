@@ -197,7 +197,8 @@ function sheet(){
  ${warns(r)}${tuneTxt(s.name)?`<p class="mut">${tuneTxt(s.name)}</p>`:''}<button class="btn" data-a="rate">Rate a session here</button><h2>Live readings</h2>${livecard(open)}
  
  <details><summary>Hourly table</summary><table><tr><th>Time<th>Score<th>Faces<th>Wind<th>Tide</tr>${hs.map(h=>`<tr><td>${hr(h.h)}<td>${Math.round(h.score)}<td>${range(h.face)}<td>${wind(h)}<td>${tide(h)}</tr>`).join('')}</table></details>
- <div class="two"><a class="btn" target="_blank" rel="noopener" href="https://www.surfline.com/search/${encodeURIComponent(s.name.split(' / ')[0])}">Surfline cams</a><a class="btn" target="_blank" rel="noopener" href="https://maps.apple.com/?daddr=${s.lat},${s.lon}">Directions</a></div><button class="btn" data-a="share">Share this session</button>
+ <div class="two"><a class="btn" target="_blank" rel="noopener" href="https://www.surfline.com/search/${encodeURIComponent(s.name.split(' / ')[0])}">Surfline cams</a><button class="btn" data-a="share">Share this session</button></div>
+ <h2>Directions</h2><div class="two"><a class="btn" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&amp;destination=${s.lat},${s.lon}&amp;travelmode=driving">Google Maps</a><a class="btn" target="_blank" rel="noopener" href="https://maps.apple.com/place?coordinate=${s.lat},${s.lon}&amp;name=${encodeURIComponent(s.name)}">Apple Maps</a></div><p class="mut">The pin is the break itself, so routes end at the closest road. Check parking and beach access.</p>
  ${cfg.home===s.name?'':'<button class="btn" data-a="home">Make this my home break</button>'}</div>`}
 async function get(u,ms=3e4){const r=await fetch(u,{signal:AbortSignal.timeout(ms)});if(!r.ok)throw Error(`${new URL(u).hostname} returned ${r.status}`);return r.json()}
 // One dropped request should not leave the whole app empty.
