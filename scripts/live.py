@@ -1,6 +1,6 @@
 """Collect the latest NOAA NDBC buoy and coastal wind readings into live.json."""
 import datetime as dt, json, sys, urllib.request
-STATIONS = "46225 46258 46232 46224 46277 46253 46221 46218 46215 LJAC1 ICAC1".split()
+STATIONS = "46225 46258 46232 46224 46277 46253 46221 46218 46215 46285 46268 46286 46236 46237 46214 46244 LJAC1 ICAC1 ANVC1 CECC1".split()
 num = lambda x: None if x == "MM" else float(x)
 out = {}
 for sid in STATIONS:
